@@ -15,7 +15,31 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" className="plt-desktop">
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              // Handle ethereum property redefinition errors from wallet extensions
+              (function() {
+                const originalDefineProperty = Object.defineProperty;
+                Object.defineProperty = function(obj, prop, descriptor) {
+                  if (prop === 'ethereum' && obj === window) {
+                    try {
+                      return originalDefineProperty.call(this, obj, prop, descriptor);
+                    } catch (error) {
+                      // Silently ignore ethereum redefinition errors
+                      console.warn('Ethereum property redefinition blocked to prevent conflicts');
+                      return obj;
+                    }
+                  }
+                  return originalDefineProperty.call(this, obj, prop, descriptor);
+                };
+              })();
+            `,
+          }}
+        />
+      </head>
       <body>
         <Providers>
           {children}

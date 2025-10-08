@@ -94,10 +94,10 @@ export const gameDatabase = {
 
   // Obtener juegos reclamables de un jugador (solo bet mode)
   getClaimableGames(player: string): Game[] {
+    // Los juegos ganados ya fueron validados con WIN_THRESHOLD en el backend
     return betGames.filter(
       game => game.player === player && 
-              game.status === 'won' && 
-              game.score >= 50
+              game.status === 'won'
     );
   },
 

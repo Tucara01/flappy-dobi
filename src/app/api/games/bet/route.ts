@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createWalletClient, createPublicClient, http, encodeFunctionData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { base } from 'viem/chains';
+import { WIN_THRESHOLD } from '~/lib/constants';
+import { createBetGame, getBetGame, updateBetGame, getAllBetGames } from '~/lib/db';
 
 // Configuración del contrato
 const CONTRACT_ADDRESS = "0x081bee6c172B4E25A225e29810686343787cED1F";
 
-// ABI del contrato FlappyDobiVsScore
+// ABI del contrato FlappyDobiVsScore (incluye eventos para búsqueda de hash)
 const CONTRACT_ABI = [
   {
     "inputs": [
@@ -25,6 +27,25 @@ const CONTRACT_ABI = [
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "gameId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "player",
+        "type": "address"
+      }
+    ],
+    "name": "GameCreated",
+    "type": "event"
   }
 ] as const;
 
@@ -79,6 +100,51 @@ const publicClient = createPublicClient({
   transport: http(baseRpcUrl),
 });
 
+/**
+ * Busca el hash de la transacción que creó un juego específico
+ * Busca en los eventos GameCreated del contrato
+ */
+async function findGameCreationHash(gameId: number, playerAddress: string): Promise<string | null> {
+  try {
+    console.log(`🔍 Buscando hash de creación para game ${gameId}, player: ${playerAddress}`);
+    
+    // Buscar eventos GameCreated para este juego
+    // Buscamos en los últimos 10000 bloques (aproximadamente 1 día en Base)
+    const currentBlock = await publicClient.getBlockNumber();
+    const fromBlock = currentBlock - 10000n;
+    
+    const logs = await publicClient.getLogs({
+      address: CONTRACT_ADDRESS as `0x${string}`,
+      event: {
+        type: 'event',
+        name: 'GameCreated',
+        inputs: [
+          { type: 'uint256', indexed: true, name: 'gameId' },
+          { type: 'address', indexed: true, name: 'player' }
+        ]
+      },
+      args: {
+        gameId: BigInt(gameId),
+        player: playerAddress as `0x${string}`
+      },
+      fromBlock,
+      toBlock: 'latest'
+    });
+    
+    if (logs.length > 0) {
+      const txHash = logs[0].transactionHash;
+      console.log(`✅ Hash encontrado para game ${gameId}: ${txHash}`);
+      return txHash;
+    }
+    
+    console.log(`⚠️ No se encontró hash para game ${gameId}`);
+    return null;
+  } catch (error) {
+    console.error(`❌ Error buscando hash para game ${gameId}:`, error);
+    return null;
+  }
+}
+
 // Función SIMPLIFICADA para establecer resultado - usa sendTransaction directamente
 async function setGameResult(gameId: number, won: boolean) {
   try {
@@ -128,56 +194,64 @@ async function setGameResult(gameId: number, won: boolean) {
   }
 }
 
-// Store para juegos
-const betGames = new Map<number, {
-  gameId: number;
-  playerAddress: string;
-  contractHash: string;
-  mode: string;
-  status: string;
-  createdAt: number;
-  score?: number;
-  result?: 'won' | 'lost';
-}>();
+// El tipo BetGame y las funciones de DB están importadas desde ~/lib/db
 
 /**
  * POST /api/games/bet - Registra un nuevo juego
  */
 export async function POST(request: NextRequest) {
   try {
-    // // console.log('🔔 POST /api/games/bet - Game registration');
+    console.log('🔔 POST /api/games/bet - Game registration');
     const body = await request.json();
     const { gameId, playerAddress, contractHash, mode, status } = body;
 
-    // // console.log('📋 Body:', { gameId, playerAddress, contractHash, mode, status });
+    console.log('📋 Body:', { gameId, playerAddress, contractHash, mode, status });
 
-    if (!gameId || !playerAddress || !contractHash) {
-      // console.error('❌ Missing required fields');
+    if (!gameId || !playerAddress) {
       return NextResponse.json(
-        { error: 'Missing required fields: gameId, playerAddress, contractHash' },
+        { error: 'Missing required fields: gameId, playerAddress' },
         { status: 400 }
       );
     }
 
-    betGames.set(gameId, {
+    let finalHash = contractHash;
+
+    // Si no hay hash o es un placeholder, buscar en el blockchain
+    if (!contractHash || contractHash === 'pending-hash-lookup' || contractHash === 'existing-game-no-hash') {
+      console.log(`🔍 Hash faltante o placeholder detectado, buscando en blockchain...`);
+      const foundHash = await findGameCreationHash(gameId, playerAddress);
+      
+      if (foundHash) {
+        finalHash = foundHash;
+        console.log(`✅ Hash encontrado en blockchain: ${finalHash}`);
+      } else {
+        // Si no se encuentra, usar un hash generado basado en gameId y timestamp
+        finalHash = `0x${gameId.toString(16).padStart(8, '0')}${Date.now().toString(16).padStart(56, '0')}`;
+        console.log(`⚠️ Hash no encontrado, usando hash generado: ${finalHash}`);
+      }
+    }
+
+    // Guardar en la base de datos
+    createBetGame({
       gameId,
       playerAddress,
-      contractHash,
+      contractHash: finalHash,
       mode: mode || 'bet',
       status: status || 'active',
       createdAt: Date.now()
     });
 
-    // // console.log(`✅ Game registered: ID ${gameId}`);
+    console.log(`✅ Game registered in database: ID ${gameId} with hash ${finalHash}`);
 
     return NextResponse.json({
       success: true,
       message: 'Game registered',
-      gameId
+      gameId,
+      contractHash: finalHash
     });
 
   } catch (error) {
-    // console.error('❌ Error registering game:', error);
+    console.error('❌ Error registering game:', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -193,6 +267,8 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const gameId = searchParams.get('gameId');
 
+    console.log(`🔍 GET /api/games/bet - Request for gameId: ${gameId}`);
+
     if (!gameId) {
       return NextResponse.json(
         { error: 'gameId parameter is required' },
@@ -200,22 +276,24 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const game = betGames.get(parseInt(gameId));
+    const game = getBetGame(parseInt(gameId));
     
     if (!game) {
+      console.log(`❌ Game ${gameId} not found in database`);
       return NextResponse.json(
         { error: 'Game not found' },
         { status: 404 }
       );
     }
 
+    console.log(`✅ Game ${gameId} found in database:`, game);
     return NextResponse.json({
       success: true,
       game
     });
 
   } catch (error) {
-    // console.error('Error getting game:', error);
+    console.error('❌ Error getting game:', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -228,11 +306,11 @@ export async function GET(request: NextRequest) {
  */
 export async function PUT(request: NextRequest) {
   try {
-    // // console.log('🔔 PUT /api/games/bet - Update request');
+    console.log('🔔 PUT /api/games/bet - Update request');
     const body = await request.json();
     const { gameId, score, result, playerAddress, contractHash } = body;
 
-    // // console.log('📋 Body:', { gameId, score, result, playerAddress, contractHash });
+    console.log('📋 Body:', { gameId, score, result, playerAddress, contractHash });
 
     if (!gameId) {
       // console.error('❌ Missing gameId');
@@ -242,74 +320,67 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    // // console.log(`🔍 Looking for game: ${gameId}`);
-    let game = betGames.get(parseInt(gameId));
+    console.log(`🔍 Looking for game: ${gameId}`);
+    let game = getBetGame(parseInt(gameId));
     
     if (!game) {
-      // // console.log(`⚠️ Game not found, creating: ${gameId}`);
+      console.log(`⚠️ Game not found in database, creating: ${gameId}`);
       
-      game = {
+      // Crear el juego si no existe
+      createBetGame({
         gameId: parseInt(gameId),
         playerAddress: playerAddress || 'unknown',
         contractHash: contractHash || 'auto-created',
         mode: 'bet',
         status: 'active',
-        createdAt: Date.now(),
-        score: score || 0,
-        result: result || undefined
-      };
+        createdAt: Date.now()
+      });
       
-      betGames.set(parseInt(gameId), game);
-      // // console.log(`✅ Game created:`, game);
+      game = getBetGame(parseInt(gameId))!;
+      console.log(`✅ Game created in database:`, game);
     } else {
-      // // console.log('✅ Game found:', game);
+      console.log('✅ Game found in database:', game);
     }
 
-    // Actualizar el juego
-    const updatedGame = {
-      ...game,
-      ...(score !== undefined && { score }),
-      ...(result && { result }),
-      status: result === 'won' ? 'completed' : result === 'lost' ? 'completed' : game.status
-    };
-
-    betGames.set(parseInt(gameId), updatedGame);
-    // // console.log(`✅ Game updated:`, updatedGame);
-
-    // Determinar resultado automáticamente
+    // Determinar resultado automáticamente si no se proporciona
     let finalResult = result;
     if (score !== undefined && !result) {
-      finalResult = score >= 50 ? 'won' : 'lost';
-      // // console.log(`🎯 Auto result: score ${score} = ${finalResult}`);
-      
-      const autoUpdatedGame = {
-        ...updatedGame,
-        result: finalResult,
-        status: 'completed'
-      };
-      betGames.set(parseInt(gameId), autoUpdatedGame);
+      finalResult = score >= WIN_THRESHOLD ? 'won' : 'lost';
+      console.log(`🎯 Auto result: score ${score} = ${finalResult} (threshold: ${WIN_THRESHOLD})`);
     }
+
+    // Actualizar el juego en la base de datos
+    updateBetGame(parseInt(gameId), {
+      ...(score !== undefined && { score }),
+      ...(finalResult && { result: finalResult as 'won' | 'lost' }),
+      status: finalResult === 'won' || finalResult === 'lost' ? 'completed' : game.status
+    });
+
+    console.log(`✅ Game updated in database: ${gameId}`);
 
     // Actualizar contrato si hay resultado final
     if (finalResult === 'won' || finalResult === 'lost') {
       if (game.playerAddress && game.playerAddress !== 'unknown') {
-        // // console.log(`🔔 Actualizando contrato: Game ${gameId} ${finalResult}`);
+        console.log(`🔔 Actualizando contrato: Game ${gameId} ${finalResult}`);
         
         const won = finalResult === 'won';
         
         // Ejecutar en background para no bloquear la respuesta
         setGameResult(parseInt(gameId), won)
           .then((result) => {
-            // // console.log(`✅ Contrato actualizado: ${result.hash}`);
+            console.log(`✅ Contrato actualizado: ${result.hash}`);
           })
           .catch((error) => {
-            // console.error(`❌ Error actualizando contrato ${gameId}:`, error.message);
+            console.error(`❌ Error actualizando contrato ${gameId}:`, error.message);
           });
       } else {
         // // console.log(`⚠️ Sin playerAddress, saltando contrato`);
       }
     }
 
+    // Obtener el juego actualizado para la respuesta
+    const updatedGame = getBetGame(parseInt(gameId));
+    
     return NextResponse.json({
       success: true,
       message: 'Game updated successfully',
@@ -325,9 +396,3 @@ export async function PUT(request: NextRequest) {
   }
 }
 
-/**
- * Función para obtener todos los juegos de bet (para estadísticas)
- */
-export function getAllBetGames() {
-  return Array.from(betGames.values());
-}

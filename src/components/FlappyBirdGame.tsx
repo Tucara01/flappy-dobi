@@ -9,6 +9,7 @@ import { useSound } from '../hooks/useSound';
 import { useLeaderboard } from '../hooks/useLeaderboard';
 import { gameAPI, initializeGameSession, isSessionActive, refreshSessionIfNeeded } from '../lib/gameClient';
 import { useFlappyDobiContract } from '../hooks/useFlappyDobiContract';
+import { WIN_THRESHOLD } from '~/lib/constants';
 
 interface GameState {
   isPlaying: boolean;
@@ -94,7 +95,8 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
     hasEnoughAllowance,
     betAmount,
     hash,
-    ensureGameRegistered
+    ensureGameRegistered,
+    cleanupGameHash
   } = useFlappyDobiContract();
   
   // Ref para mantener el hash de la transacción
@@ -330,7 +332,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
 
   useEffect(() => {
     const loadImages = async () => {
-      const imageNames = ['bird', 'deadge2', 'sky'];
+      const imageNames = ['bird', 'deadge2'];
       const loadedImages: {[key: string]: HTMLImageElement} = {};
 
       try {
@@ -343,9 +345,6 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               break;
             case 'deadge2':
               imagePath = '/game/sprites/deadge2.png';
-              break;
-            case 'sky':
-              imagePath = '/game/backgrounds/sky.png';
               break;
           }
           img.src = imagePath;
@@ -566,6 +565,9 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
 
       // Check ground collision
       if (newY > 1100 - BIRD_SIZE) { // 2x
+        // Capturar el score actual antes de actualizar el estado
+        const currentScore = gameState.score;
+        
         setGameState(prev => {
           const newState = { ...prev, isGameOver: true };
           // Submit score when game ends
@@ -574,14 +576,15 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
           }
           
           // Notificar al backend si es un juego de bet mode
-          if (gameMode === 'bet' && contractGameId && prev.gameId) {
-            // console.log('🔴 COLLISION - Notifying backend of bet game loss:', {
-            //   gameId: contractGameId,
-            //   score: prev.score,
-            //   result: 'lost',
-            //   gameMode: gameMode,
-            //   timestamp: new Date().toISOString()
-            // });
+          console.log('🔍 DEBUG: Checking loss notification -', { gameMode, contractGameId, hasGameId: !!contractGameId });
+          if (gameMode === 'bet' && contractGameId) {
+            console.log('🔴 COLLISION - Notifying backend of bet game loss:', {
+              gameId: contractGameId,
+              score: prev.score,
+              result: 'lost',
+              gameMode: gameMode,
+              timestamp: new Date().toISOString()
+            });
             
             const requestBody = { 
               gameId: contractGameId, 
@@ -591,8 +594,8 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               // El backend determinará automáticamente si es 'won' o 'lost' basado en el score
             };
             
-            // // console.log('📤 Sending PUT request to /api/games/bet with body:', requestBody);
-            // // console.log('🎮 Game ID being sent to backend:', contractGameId);
+            console.log('📤 Sending PUT request to /api/games/bet with body:', requestBody);
+            console.log('🎮 Game ID being sent to backend:', contractGameId);
             
             if (!contractGameId || contractGameId <= 0) {
               // console.error('❌ Invalid game ID for bet mode:', contractGameId);
@@ -633,9 +636,9 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
         // Removed red splash effect on ground collision
         playGameOverSound();
         
-        // Notify parent component that game was lost
+        // Notify parent component that game was lost - usar el score capturado
         if (onGameLost) {
-          onGameLost(gameState.score);
+          onGameLost(currentScore);
         }
         
         return { ...prevBird, y: 400 - BIRD_SIZE, velocity: 0 };
@@ -686,8 +689,8 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               // Removed celebration splash effect
             }
 
-            // Check if player reached 51 points (victory condition)
-            if (newScore >= 51 && !prev.hasWon) {
+            // Check if player reached WIN_THRESHOLD points (victory condition)
+            if (newScore >= WIN_THRESHOLD && !prev.hasWon) {
               // Player won! Mark game as won and stop the game
               setGameState(prevState => ({
                 ...prevState,
@@ -821,14 +824,15 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
           }
           
           // Notificar al backend si es un juego de bet mode
-          if (gameMode === 'bet' && contractGameId && prev.gameId) {
-            // console.log('🔴 COLLISION - Notifying backend of bet game loss:', {
-            //   gameId: contractGameId,
-            //   score: prev.score,
-            //   result: 'lost',
-            //   gameMode: gameMode,
-            //   timestamp: new Date().toISOString()
-            // });
+          console.log('🔍 DEBUG: Checking loss notification -', { gameMode, contractGameId, hasGameId: !!contractGameId });
+          if (gameMode === 'bet' && contractGameId) {
+            console.log('🔴 COLLISION - Notifying backend of bet game loss:', {
+              gameId: contractGameId,
+              score: prev.score,
+              result: 'lost',
+              gameMode: gameMode,
+              timestamp: new Date().toISOString()
+            });
             
             const requestBody = { 
               gameId: contractGameId, 
@@ -838,8 +842,8 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               // El backend determinará automáticamente si es 'won' o 'lost' basado en el score
             };
             
-            // // console.log('📤 Sending PUT request to /api/games/bet with body:', requestBody);
-            // // console.log('🎮 Game ID being sent to backend:', contractGameId);
+            console.log('📤 Sending PUT request to /api/games/bet with body:', requestBody);
+            console.log('🎮 Game ID being sent to backend:', contractGameId);
             
             if (!contractGameId || contractGameId <= 0) {
               // console.error('❌ Invalid game ID for bet mode:', contractGameId);
@@ -869,6 +873,11 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               }
             }).then(data => {
               // // console.log('📋 Response data:', data);
+              
+              // 🗑️ Limpiar hash del localStorage cuando se pierde
+              if (cleanupGameHash && contractGameId) {
+                cleanupGameHash(contractGameId);
+              }
             }).catch(error => {
               // console.error('❌ Error notifying bet game loss:', error);
             });
@@ -1402,7 +1411,10 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
                   // Practice mode: Show play again button
                   <>
                     <button
-                      onClick={handleJump}
+                      onClick={() => {
+                        console.log('🔄 Practice mode: Play Again clicked');
+                        resetGame();
+                      }}
                       className="px-8 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold rounded-lg transition-all duration-300 transform hover:scale-105 shadow-[0_0_20px_rgba(0,255,255,0.5)] hover:shadow-[0_0_30px_rgba(0,255,255,0.8)] border border-cyan-400"
                     >
                       PLAY AGAIN

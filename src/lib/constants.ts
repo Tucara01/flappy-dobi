@@ -133,6 +133,21 @@ export const APP_REQUIRED_CHAINS: string[] = [];
  */
 export const RETURN_URL: string | undefined = undefined;
 
+// --- Game Configuration ---
+/**
+ * The minimum score required to win a bet game.
+ * Configured via WIN_THRESHOLD (server) or NEXT_PUBLIC_WIN_THRESHOLD (client) environment variable.
+ * Default: 30 points
+ */
+export const WIN_THRESHOLD: number = parseInt(process.env.WIN_THRESHOLD || process.env.NEXT_PUBLIC_WIN_THRESHOLD || '30');
+
+/**
+ * The bet amount in DOBI tokens (without decimals).
+ * Configured via BET_AMOUNT environment variable.
+ * The actual contract uses this value multiplied by 10^18 (token decimals).
+ */
+export const BET_AMOUNT: number = parseInt(process.env.BET_AMOUNT || process.env.NEXT_PUBLIC_BET_AMOUNT || '3500');
+
 // PLEASE DO NOT UPDATE THIS
 export const SIGNED_KEY_REQUEST_VALIDATOR_EIP_712_DOMAIN = {
   name: 'Farcaster SignedKeyRequestValidator',

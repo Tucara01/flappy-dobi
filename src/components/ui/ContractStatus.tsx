@@ -5,10 +5,12 @@ import { useFlappyDobiContract } from '../../hooks/useFlappyDobiContract';
 interface ContractStatusProps {
   onGameCreated?: (gameId: number) => void;
   onClaimSuccess?: () => void;
+  onEnterGame?: () => void;
+  onPlayAgain?: () => void;
   gameResult?: 'won' | 'lost' | null;
 }
 
-const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimSuccess, gameResult }) => {
+const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimSuccess, onEnterGame, onPlayAgain, gameResult }) => {
   const { address } = useAccount();
   const [isCreatingGame, setIsCreatingGame] = useState(false);
   const [hasCalledOnGameCreated, setHasCalledOnGameCreated] = useState(false);
@@ -63,30 +65,31 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
     }
   }, [isConfirmed, hasEnoughAllowance, hasActiveGame, isCreatingGame, createGame]);
 
-  // Resetear estado cuando el juego termina (gana o pierde)
+  // PRIORIDAD: gameResult del componente padre (más confiable)
   useEffect(() => {
-    if (hasActiveGame && currentGame?.status && (currentGame.status === 'Won' || currentGame.status === 'Lost')) {
-      // El juego terminó (ganó o perdió), mostrar resultado
-      setHasCalledOnGameCreated(false);
-      setShowGameResult(true);
-    } else if (!hasActiveGame || currentGame?.status === 'Pending') {
-      setShowGameResult(false);
-    }
-  }, [hasActiveGame, currentGame?.status]);
-
-  // Efecto adicional para detectar cuando el juego cambia a Lost
-  useEffect(() => {
-    if (currentGame?.status === 'Lost') {
-      setShowGameResult(true);
-    }
-  }, [currentGame?.status]);
-
-  // Efecto para detectar gameResult del componente padre
-  useEffect(() => {
+    console.log(`🔍 ContractStatus: gameResult changed to: ${gameResult}`);
+    
     if (gameResult === 'won' || gameResult === 'lost') {
+      console.log(`✅ Showing game result: ${gameResult}`);
       setShowGameResult(true);
+      setHasCalledOnGameCreated(false);
+    } else {
+      // Solo ocultar si no hay gameResult Y el juego no está terminado en el contrato
+      if (!gameResult && (!currentGame?.status || currentGame.status === 'Pending')) {
+        console.log('🔄 Hiding game result - no gameResult and game is pending');
+        setShowGameResult(false);
+      }
     }
   }, [gameResult]);
+
+  // Fallback: Si no hay gameResult del padre, usar estado del contrato
+  useEffect(() => {
+    if (!gameResult && hasActiveGame && currentGame?.status && (currentGame.status === 'Won' || currentGame.status === 'Lost')) {
+      console.log(`🔄 Fallback: Using contract status: ${currentGame.status}`);
+      setHasCalledOnGameCreated(false);
+      setShowGameResult(true);
+    }
+  }, [hasActiveGame, currentGame?.status, gameResult]);
 
   // Activar loading cuando la transacción de creación se confirma
   useEffect(() => {
@@ -168,15 +171,14 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
     if (!activeGameId) return;
     
     try {
-      const hash = await claimWinnings(activeGameId);
-      if (hash) {
-        // // console.log('Claim winnings transaction sent:', hash);
-        if (onClaimSuccess) {
-          onClaimSuccess();
-        }
+      const result = await claimWinnings(activeGameId);
+      if (result) {
+        console.log('📤 Claim winnings transaction sent, waiting for confirmation...');
+        // No llamar onClaimSuccess aquí, esperar a que se confirme la transacción
+        // El useEffect en useFlappyDobiContract se encargará de actualizar el estado
       }
     } catch (error) {
-      // console.error('Error claiming winnings:', error);
+      console.error('❌ Error claiming winnings:', error);
     }
   };
 
@@ -236,15 +238,65 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
           )}
         </div>
 
-        {/* Loading Data */}
-        <div className="bg-gradient-to-r from-gray-50 to-gray-100 p-6 rounded-2xl border border-gray-200 shadow-lg">
-          <div className="flex items-center justify-center gap-4">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-600"></div>
-            <div className="text-center">
-              <div className="text-lg font-semibold text-gray-700">Loading data...</div>
-              <div className="text-sm text-gray-500">Processing your game results</div>
+        {/* Estado del Juego - Botón Dinámico */}
+        <div className="mt-6 space-y-4">
+          {/* Loading Data - Solo si está pendiente */}
+          {!gameResult && currentGame?.status === 'Pending' && (
+            <div className="bg-gradient-to-r from-gray-50 to-gray-100 p-6 rounded-2xl border border-gray-200 shadow-lg">
+              <div className="flex items-center justify-center gap-4">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-600"></div>
+                <div className="text-center">
+                  <div className="text-lg font-semibold text-gray-700">Loading data...</div>
+                  <div className="text-sm text-gray-500">Processing your game results</div>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* Play Again - Solo si perdió */}
+          {!isWon && (gameResult === 'lost' || currentGame?.status === 'Lost') && (
+            <button
+              onClick={onPlayAgain}
+              className="w-full bg-gradient-to-r from-blue-500 to-indigo-500 hover:from-blue-600 hover:to-indigo-600 text-white font-bold py-5 px-8 rounded-2xl transition-all duration-300 flex items-center justify-center gap-4 text-xl shadow-lg hover:shadow-xl transform hover:scale-105"
+            >
+              <span className="text-2xl">🔄</span>
+              <span>Play Again</span>
+            </button>
+          )}
+
+          {/* Claim Winnings - Solo si ganó */}
+          {isWon && currentGame?.status !== 'Claimed' && (
+            <button
+              onClick={handleClaimWinnings}
+              disabled={isLoading}
+              className="w-full bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 disabled:from-gray-400 disabled:to-gray-500 text-white font-bold py-5 px-8 rounded-2xl transition-all duration-300 flex items-center justify-center gap-4 text-xl shadow-lg hover:shadow-xl transform hover:scale-105 disabled:transform-none disabled:scale-100"
+            >
+              {isLoading ? (
+                <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-white"></div>
+              ) : (
+                <>
+                  <span className="text-2xl">🏆</span>
+                  <span>Claim Winnings</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {/* Return Home - Solo si ya reclamó */}
+          {isWon && currentGame?.status === 'Claimed' && (
+            <button
+              onClick={() => {
+                console.log('🏠 Returning to home after successful claim (GameResultDisplay)');
+                if (onClaimSuccess) {
+                  onClaimSuccess();
+                }
+              }}
+              className="w-full bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600 text-white font-bold py-5 px-8 rounded-2xl transition-all duration-300 flex items-center justify-center gap-4 text-xl shadow-lg hover:shadow-xl transform hover:scale-105"
+            >
+              <span className="text-2xl">🏠</span>
+              <span>Return Home</span>
+            </button>
+          )}
         </div>
       </div>
     );
@@ -370,6 +422,113 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
           </button>
         )}
 
+        {/* Show enter game button when game is pending */}
+        {hasActiveGame && currentGame?.status === 'Pending' && (
+          <button
+            onClick={onEnterGame}
+            className="w-full bg-gradient-to-r from-blue-500 to-indigo-500 hover:from-blue-600 hover:to-indigo-600 text-white font-bold py-5 px-8 rounded-2xl transition-all duration-300 flex items-center justify-center gap-4 text-xl shadow-lg hover:shadow-xl transform hover:scale-105"
+          >
+            <span className="text-2xl">🎮</span>
+            <span>Enter Game</span>
+          </button>
+        )}
+
+        {/* TEMPORAL: Botón para verificar estado del juego */}
+        {hasActiveGame && activeGameId && (
+          <button
+            onClick={async () => {
+              try {
+                console.log(`🔍 TEMPORAL: Verificando estado del juego ${activeGameId}...`);
+                
+                // Verificar el estado actual del juego
+                const statusResponse = await fetch(`/api/games/check-status?gameId=${activeGameId}`);
+                const statusData = await statusResponse.json();
+                
+                if (statusData.success) {
+                  const game = statusData.game;
+                  console.log(`📊 Estado del juego ${activeGameId}:`, game);
+                  
+                  let message = `🎮 ESTADO DEL JUEGO ${activeGameId}:\n\n`;
+                  message += `📋 SMART CONTRACT:\n`;
+                  message += `• Status: ${game.contract.status}\n`;
+                  message += `• Status Code: ${game.contract.statusCode}\n`;
+                  message += `• Player: ${game.contract.player}\n`;
+                  message += `• Resuelto: ${game.isResolved ? 'SÍ' : 'NO'}\n\n`;
+                  
+                  if (game.database) {
+                    message += `💾 BASE DE DATOS:\n`;
+                    message += `• Status: ${game.database.status}\n`;
+                    message += `• Score: ${game.database.score || 'N/A'}\n`;
+                    message += `• Result: ${game.database.result || 'N/A'}\n`;
+                    message += `• Creado: ${game.database.createdAt}\n`;
+                  } else {
+                    message += `💾 BASE DE DATOS: No encontrado\n`;
+                  }
+                  
+                  alert(message);
+                } else {
+                  console.error('❌ Error verificando estado:', statusData.error);
+                  alert(`❌ Error verificando estado: ${statusData.error}`);
+                }
+              } catch (error) {
+                console.error('❌ Error:', error);
+                alert(`❌ Error verificando estado: ${error}`);
+              }
+            }}
+            className="w-full bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white font-bold py-3 px-6 rounded-xl transition-all duration-300 flex items-center justify-center gap-3 text-lg shadow-lg hover:shadow-xl transform hover:scale-105 mt-2"
+          >
+            <span className="text-xl">🔍</span>
+            <span>TEMPORAL: Verificar Estado {activeGameId}</span>
+          </button>
+        )}
+
+        {/* TEMPORAL: Botón para informar al contrato que el juego actual terminó */}
+        {hasActiveGame && activeGameId && (
+          <button
+            onClick={async () => {
+              try {
+                console.log(`🔔 TEMPORAL: Notificando al contrato que el juego ${activeGameId} terminó...`);
+                
+                // Primero verificar el estado actual del juego
+                const statusResponse = await fetch(`/api/games/check-status?gameId=${activeGameId}`);
+                const statusData = await statusResponse.json();
+                
+                if (statusData.success && statusData.game.isResolved) {
+                  alert(`⚠️ El juego ${activeGameId} ya está resuelto en el contrato!\nEstado: ${statusData.game.contract.status}`);
+                  return;
+                }
+                
+                // Actualizar el juego en la base de datos
+                const response = await fetch('/api/games/bet', {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ 
+                    gameId: activeGameId, 
+                    score: 35, // Score de prueba (mayor a WIN_THRESHOLD de 30)
+                    playerAddress: address,
+                    contractHash: 'temp-test-hash'
+                  })
+                });
+                
+                if (response.ok) {
+                  console.log(`✅ Juego ${activeGameId} actualizado en base de datos`);
+                  alert(`✅ Juego ${activeGameId} terminado - Notificado al contrato!\nScore: 35 (WON - WIN_THRESHOLD: 30)`);
+                } else {
+                  console.error('❌ Error actualizando juego en base de datos');
+                  alert('❌ Error actualizando juego');
+                }
+              } catch (error) {
+                console.error('❌ Error:', error);
+                alert('❌ Error notificando al contrato');
+              }
+            }}
+            className="w-full bg-gradient-to-r from-red-500 to-orange-500 hover:from-red-600 hover:to-orange-600 text-white font-bold py-3 px-6 rounded-xl transition-all duration-300 flex items-center justify-center gap-3 text-lg shadow-lg hover:shadow-xl transform hover:scale-105 mt-2"
+          >
+            <span className="text-xl">⚠️</span>
+            <span>TEMPORAL: Terminar Juego {activeGameId}</span>
+          </button>
+        )}
+
         {/* Show claim button only when game is won */}
         {hasActiveGame && currentGame?.status === 'Won' && (
           <button
@@ -385,6 +544,22 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
                 <span>Claim Winnings</span>
               </>
             )}
+          </button>
+        )}
+
+        {/* Show return home button when game is claimed */}
+        {hasActiveGame && currentGame?.status === 'Claimed' && (
+          <button
+            onClick={() => {
+              console.log('🏠 Returning to home after successful claim');
+              if (onClaimSuccess) {
+                onClaimSuccess();
+              }
+            }}
+            className="w-full bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600 text-white font-bold py-5 px-8 rounded-2xl transition-all duration-300 flex items-center justify-center gap-4 text-xl shadow-lg hover:shadow-xl transform hover:scale-105"
+          >
+            <span className="text-2xl">🏠</span>
+            <span>Return Home</span>
           </button>
         )}
 
@@ -417,24 +592,6 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
         )}
 
 
-        {/* Mostrar mensaje cuando el juego está en progreso */}
-        {hasActiveGame && currentGame?.status === 'Pending' && (
-          <div className="space-y-4">
-            <div className="text-center text-gray-600 py-4">
-              <div className="text-xl font-bold animate-pulse flex items-center justify-center gap-3 mb-2">
-                <span className="text-2xl">🎮</span>
-                <span className="bg-gradient-to-r from-green-600 to-blue-600 bg-clip-text text-transparent">
-                  Loading results...
-                </span>
-              </div>
-              <div className="text-sm text-gray-500">Processing your game data</div>
-            </div>
-            <div className="w-full bg-gradient-to-r from-green-500 to-blue-600 text-white font-bold py-5 px-8 rounded-2xl flex items-center justify-center gap-4 text-xl shadow-lg">
-              <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-white"></div>
-              <span>Analyzing performance...</span>
-            </div>
-          </div>
-        )}
         </div>
       )}
 

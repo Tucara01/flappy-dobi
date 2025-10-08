@@ -9,7 +9,7 @@ Cuando un jugador crea una partida en modo bet:
 2. Se genera un GAME_ID único
 3. El backend registra el juego para monitoreo
 4. El backend monitorea el progreso del juego
-5. Cuando el jugador alcanza 50+ puntos o pierde, el backend actualiza el estado
+5. Cuando el jugador alcanza WIN_THRESHOLD puntos (30 por defecto) o pierde, el backend actualiza el estado
 
 ## Flujo de Trabajo
 
@@ -55,7 +55,7 @@ GET /api/games/bet/monitor?status=all
 
 ### 3. Actualización de Estado
 
-Cuando el jugador gana (50+ puntos) o pierde:
+Cuando el jugador gana (WIN_THRESHOLD puntos, default 30) o pierde:
 
 ```typescript
 // En FlappyBirdGame.tsx - Cuando gana
@@ -114,7 +114,7 @@ Actualiza el estado de un juego.
 ```json
 {
   "gameId": 123,
-  "score": 50,
+  "score": 35,
   "result": "won"
 }
 ```
@@ -186,7 +186,7 @@ El sistema genera logs detallados para debugging:
 ```
 Bet game registered: ID 123, Player: 0x...
 Game 123: Player 0x..., Age: 45000ms
-Game 123 updated: won with score 50
+Game 123 updated: won with score 35
 ```
 
 ## Consideraciones de Seguridad

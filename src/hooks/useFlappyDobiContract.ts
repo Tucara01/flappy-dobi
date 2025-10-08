@@ -1,8 +1,9 @@
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useAccount, useWriteContract, useWaitForTransactionReceipt, useReadContract } from 'wagmi';
 import { parseUnits, createPublicClient, http } from 'viem';
 import { base } from 'viem/chains';
+import { BET_AMOUNT } from '~/lib/constants';
 
 // ABI del contrato FlappyDobiVsScore
 const CONTRACT_ABI = [
@@ -299,6 +300,9 @@ export function useFlappyDobiContract() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contractGameId, setContractGameId] = useState<number | null>(null);
+  
+  // 🔧 Ref para guardar el hash temporalmente hasta que tengamos el gameId
+  const pendingHashRef = useRef<string | null>(null);
 
   // Crear cliente público para leer del contrato
   const publicClient = createPublicClient({
@@ -315,25 +319,51 @@ export function useFlappyDobiContract() {
   });
 
   // Hook para leer el juego activo del jugador
-  const { data: activeGameId } = useReadContract({
+  const { data: activeGameId, refetch: refetchActiveGame } = useReadContract({
     address: CONTRACT_ADDRESS as `0x${string}`,
     abi: CONTRACT_ABI,
     functionName: 'activeGameOf',
     args: address ? [address] : undefined,
   });
 
-  // Actualizar contractGameId cuando se confirme la transacción
+  // Guardar el hash cuando se confirme la transacción (aunque activeGameId sea 0)
   useEffect(() => {
-    if (isConfirmed && activeGameId) {
+    if (isConfirmed && hash && !pendingHashRef.current) {
+      console.log(`💾 Guardando hash pendiente: ${hash}`);
+      pendingHashRef.current = hash as string;
+    }
+  }, [isConfirmed, hash]);
+
+  // Actualizar contractGameId y registrar cuando tengamos el gameId
+  useEffect(() => {
+    console.log(`🔍 useEffect triggered: isConfirmed=${isConfirmed}, activeGameId=${activeGameId}, address=${address}, hash=${hash}, pendingHash=${pendingHashRef.current}`);
+    
+    if (activeGameId && Number(activeGameId) > 0) {
       const gameId = Number(activeGameId);
+      console.log(`🎮 Setting contractGameId to: ${gameId}`);
       setContractGameId(gameId);
       
+      // Usar el hash actual O el hash guardado en pendingHashRef
+      const txHash = (hash as string) || pendingHashRef.current;
+      
       // Notificar al backend sobre el nuevo juego de bet mode
-      if (address && hash) {
-        registerGameWithBackend(gameId, hash as string);
+      if (address && txHash) {
+        console.log(`📤 Registering game ${gameId} with backend using hash: ${txHash}`);
+        
+        // 💾 PERSISTIR HASH EN LOCALSTORAGE
+        const gameHashKey = `flappy_game_${gameId}_hash_${address.toLowerCase()}`;
+        localStorage.setItem(gameHashKey, txHash);
+        console.log(`💾 Hash guardado en localStorage para game ${gameId}`);
+        
+        registerGameWithBackend(gameId, txHash);
+        
+        // Limpiar el hash pendiente después de usarlo
+        pendingHashRef.current = null;
+      } else {
+        console.log(`❌ Cannot register game: address=${address}, hash=${txHash}`);
       }
     }
-  }, [isConfirmed, activeGameId, address, hash]);
+  }, [activeGameId, address, hash]);
 
   // Función para registrar el juego con el backend
   const registerGameWithBackend = async (gameId: number, transactionHash: string) => {
@@ -356,46 +386,129 @@ export function useFlappyDobiContract() {
       
       if (response.ok) {
         const responseData = await response.json();
+        console.log('✅ Game registered with backend:', responseData);
+      } else {
+        console.error('❌ Failed to register game with backend:', response.status, response.statusText);
+        const errorText = await response.text();
+        console.error('❌ Error response:', errorText);
       }
     } catch (error) {
-      // Silently handle errors
+      console.error('❌ Error registering game with backend:', error);
     }
   };
 
-  // Efecto adicional para manejar el caso donde activeGameId se actualiza después
+  // Efecto para manejar juegos existentes (cuando se recarga la página o el usuario regresa)
   useEffect(() => {
-    if (isConfirmed && activeGameId && address && hash && !contractGameId) {
-      const gameId = Number(activeGameId);
-      setContractGameId(gameId);
-      registerGameWithBackend(gameId, hash as string);
-    }
-  }, [isConfirmed, activeGameId, address, hash, contractGameId]);
+    const handleExistingGame = async () => {
+      if (activeGameId && !hash && !contractGameId && address) {
+        const gameId = Number(activeGameId);
+        console.log(`🔄 Detected existing game ${gameId} from previous session`);
+        
+        // 🔍 RECUPERAR HASH DESDE LOCALSTORAGE
+        const gameHashKey = `flappy_game_${gameId}_hash_${address.toLowerCase()}`;
+        const savedHash = localStorage.getItem(gameHashKey);
+        
+        if (savedHash) {
+          console.log(`✅ Hash recuperado desde localStorage: ${savedHash}`);
+          
+          // Establecer el contractGameId
+          setContractGameId(gameId);
+          
+          // Verificar si ya está registrado en el backend
+          try {
+            console.log(`🔍 Checking if game ${gameId} is already registered...`);
+            const response = await fetch(`/api/games/bet?gameId=${gameId}`);
+            
+            if (response.ok) {
+              const data = await response.json();
+              if (data.success && data.game) {
+                console.log(`✅ Game ${gameId} already registered in backend`);
+                return;
+              }
+            }
+            
+            // Registrar con el hash recuperado
+            console.log(`📤 Registering existing game ${gameId} with saved hash...`);
+            await registerGameWithBackend(gameId, savedHash);
+          } catch (error) {
+            console.error(`❌ Error handling existing game ${gameId}:`, error);
+          }
+        } else {
+          console.log(`⚠️ No saved hash found for game ${gameId} in localStorage`);
+          
+          // Establecer el contractGameId de todos modos
+          setContractGameId(gameId);
+          
+          // Verificar si ya está registrado en el backend
+          try {
+            const response = await fetch(`/api/games/bet?gameId=${gameId}`);
+            
+            if (response.ok) {
+              const data = await response.json();
+              if (data.success && data.game) {
+                console.log(`✅ Game ${gameId} already registered in backend with hash: ${data.game.contractHash}`);
+                
+                // Guardar el hash en localStorage para la próxima vez
+                if (data.game.contractHash && data.game.contractHash !== 'existing-game-no-hash') {
+                  localStorage.setItem(gameHashKey, data.game.contractHash);
+                  console.log(`💾 Hash guardado en localStorage desde backend`);
+                }
+                return;
+              }
+            }
+            
+            // Si no hay hash guardado y no está en el backend, registrar con placeholder
+            // Esto se resolverá cuando el backend busque el hash en el blockchain
+            console.log(`📤 Registering existing game ${gameId} without hash (backend will search)...`);
+            await registerGameWithBackend(gameId, 'pending-hash-lookup');
+          } catch (error) {
+            console.error(`❌ Error handling existing game ${gameId}:`, error);
+          }
+        }
+      }
+    };
+    
+    handleExistingGame();
+  }, [activeGameId, hash, contractGameId, address, registerGameWithBackend]);
 
   // Función de fallback para registrar el juego si no se ha registrado
   const ensureGameRegistered = useCallback(async (gameId: number) => {
     if (!gameId || gameId <= 0) return;
     
+    console.log(`🔍 ensureGameRegistered called for gameId: ${gameId}`);
+    
     try {
       // Verificar si el juego ya está registrado en el backend
+      console.log(`🔍 Checking if game ${gameId} is registered in backend...`);
       const response = await fetch(`/api/games/bet?gameId=${gameId}`);
+      console.log(`🔍 GET /api/games/bet response status: ${response.status}`);
+      
       if (response.ok) {
         const data = await response.json();
+        console.log(`🔍 GET /api/games/bet response data:`, data);
         if (data.success && data.game) {
+          console.log(`✅ Game ${gameId} already registered in backend`);
           return;
         }
+      } else {
+        console.log(`❌ Game ${gameId} not found in backend (status: ${response.status})`);
       }
       
       // Si no está registrado, registrarlo
       if (address && hash) {
+        console.log(`🔧 Registering game ${gameId} with backend...`);
         await registerGameWithBackend(gameId, hash as string);
+      } else {
+        console.log(`❌ Cannot register game ${gameId}: missing address or hash`);
+        console.log(`🔍 address: ${address}, hash: ${hash}`);
       }
     } catch (error) {
-      // Silently handle errors
+      console.error(`❌ Error in ensureGameRegistered for gameId ${gameId}:`, error);
     }
   }, [address, hash, registerGameWithBackend]);
 
   // Hook para leer el estado del juego
-  const { data: gameData } = useReadContract({
+  const { data: gameData, refetch: refetchGameData } = useReadContract({
     address: CONTRACT_ADDRESS as `0x${string}`,
     abi: CONTRACT_ABI,
     functionName: 'games',
@@ -409,8 +522,8 @@ export function useFlappyDobiContract() {
     functionName: 'betAmount',
   });
 
-  // Usar exactamente 3500 DOBI (no leer del contrato)
-  const actualBetAmount = BigInt(3500 * 1e18); // 3500 DOBI con 18 decimales
+  // Usar el BET_AMOUNT configurado desde las variables de entorno
+  const actualBetAmount = BigInt(BET_AMOUNT * 1e18); // BET_AMOUNT DOBI con 18 decimales
   
 
   // Hook para leer el balance de DOBI del usuario
@@ -439,6 +552,7 @@ export function useFlappyDobiContract() {
       }, 2000); // 2 segundos de delay
     }
   }, [isConfirmed, hash, refetchAllowance]);
+
 
   // Aprobar DOBI tokens
   const approveDobi = useCallback(async () => {
@@ -505,6 +619,31 @@ export function useFlappyDobiContract() {
     }
   }, [address, writeContract, hash]);
 
+  // Limpiar hash de localStorage cuando el juego termina
+  const cleanupGameHash = useCallback((gameId: number) => {
+    if (address && gameId) {
+      const gameHashKey = `flappy_game_${gameId}_hash_${address.toLowerCase()}`;
+      localStorage.removeItem(gameHashKey);
+      console.log(`🗑️ Hash limpiado para game ${gameId}`);
+    }
+  }, [address]);
+
+  // Manejar confirmación de claimWinnings
+  useEffect(() => {
+    if (isConfirmed && hash && activeGameId) {
+      console.log(`✅ Claim winnings transaction confirmed for game ${activeGameId}`);
+      
+      // Limpiar hash cuando se confirme el claim
+      cleanupGameHash(Number(activeGameId));
+      
+      // Refetch game data para actualizar el estado
+      setTimeout(() => {
+        refetchGameData();
+        refetchActiveGame();
+      }, 2000); // 2 segundos de delay para asegurar que el contrato se actualice
+    }
+  }, [isConfirmed, hash, activeGameId, cleanupGameHash, refetchGameData, refetchActiveGame]);
+
   // Reclamar premio
   const claimWinnings = useCallback(async (gameId: number) => {
     if (!address) {
@@ -516,19 +655,20 @@ export function useFlappyDobiContract() {
     setError(null);
 
     try {
-      const hash = await writeContract({
+      const result = writeContract({
         address: CONTRACT_ADDRESS as `0x${string}`,
         abi: CONTRACT_ABI,
         functionName: 'claimWinnings',
         args: [BigInt(gameId)],
       });
 
-      return hash;
+      // El hash se obtendrá cuando se confirme la transacción
+      // No limpiar el hash aquí, esperar a que se confirme
+      return result;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
-      return null;
-    } finally {
       setIsLoading(false);
+      return null;
     }
   }, [address, writeContract]);
 
@@ -580,6 +720,9 @@ export function useFlappyDobiContract() {
     claimWinnings,
     setGameResult,
     ensureGameRegistered,
+    cleanupGameHash, // Exportar función de limpieza
+    refetchGameData, // Exportar función de refetch de datos del juego
+    refetchActiveGame, // Exportar función de refetch del juego activo
     
     // Estado del juego
     hasActiveGame,
@@ -596,7 +739,7 @@ export function useFlappyDobiContract() {
     // Información del contrato
     contractAddress: CONTRACT_ADDRESS,
     dobiAddress: DOBI_ADDRESS,
-    betAmount: 3500, // 3500 DOBI fijo según el contrato
+    betAmount: BET_AMOUNT, // BET_AMOUNT DOBI desde variables de entorno
     
     // Información del usuario
     userDobiBalance: userDobiBalance ? Number(userDobiBalance) : 0,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { WIN_THRESHOLD } from '~/lib/constants';
 
 // Configuración del contrato
 const CONTRACT_ADDRESS = "0xB57e102ecb7646a3a8AC08811e4eB4476f7ad929";
@@ -15,8 +16,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verificar que el score sea mayor o igual a 50
-    const won = score >= 50;
+    // Verificar que el score sea mayor o igual al WIN_THRESHOLD configurado
+    const won = score >= WIN_THRESHOLD;
     
     // console.log(`Evaluating contract game ${gameId}: score=${score}, won=${won}`);
 

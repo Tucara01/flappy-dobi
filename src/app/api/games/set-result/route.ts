@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, http, parseEther } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import { base } from 'viem/chains';
 
 // Configuración del contrato
@@ -58,11 +59,14 @@ const publicClient = createPublicClient({
   transport: http(process.env.BASE_RPC_URL || 'https://mainnet.base.org'),
 });
 
+// Crear cuenta desde la private key
+const account = privateKeyToAccount(process.env.OWNER_PRIVATE_KEY as `0x${string}`);
+
 // Cliente con wallet para escribir al contrato
 const walletClient = createWalletClient({
   chain: base,
   transport: http(process.env.BASE_RPC_URL || 'https://mainnet.base.org'),
-  account: process.env.OWNER_PRIVATE_KEY as `0x${string}`,
+  account,
 });
 
 /**
@@ -74,7 +78,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { gameId, won, playerAddress } = body;
 
-    // console.log(`🎯 SET-RESULT API called:`, { gameId, won, playerAddress });
+    console.log(`🎯 SET-RESULT API called:`, { gameId, won, playerAddress });
 
     // Validar datos requeridos
     if (!gameId || won === undefined || !playerAddress) {
@@ -86,7 +90,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Verificar que el juego existe y está en estado Pending
-    // console.log(`🔍 Reading game data from contract for gameId: ${gameId}`);
+    console.log(`🔍 Reading game data from contract for gameId: ${gameId}`);
     const gameData = await publicClient.readContract({
       address: CONTRACT_ADDRESS as `0x${string}`,
       abi: CONTRACT_ABI,
@@ -94,7 +98,7 @@ export async function POST(request: NextRequest) {
       args: [BigInt(gameId)],
     });
 
-    // console.log(`📋 Game data from contract:`, gameData);
+    console.log(`📋 Game data from contract:`, gameData);
 
     if (!gameData) {
       // console.error('❌ Game not found in contract');
@@ -123,7 +127,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Establecer el resultado en el contrato
-    // console.log(`🚀 Calling setResult on contract: gameId=${gameId}, won=${won}`);
+    console.log(`🚀 Calling setResult on contract: gameId=${gameId}, won=${won}`);
     const hash = await walletClient.writeContract({
       address: CONTRACT_ADDRESS as `0x${string}`,
       abi: CONTRACT_ABI,
@@ -131,7 +135,7 @@ export async function POST(request: NextRequest) {
       args: [BigInt(gameId), won],
     });
 
-    // console.log(`✅ Game ${gameId} result set: ${won ? 'WON' : 'LOST'} - TX: ${hash}`);
+    console.log(`✅ Game ${gameId} result set: ${won ? 'WON' : 'LOST'} - TX: ${hash}`);
 
     return NextResponse.json({
       success: true,
@@ -142,7 +146,7 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (error) {
-    // console.error('Error setting game result:', error);
+    console.error('Error setting game result:', error);
     return NextResponse.json(
       { error: 'Internal server error', details: error instanceof Error ? error.message : 'Unknown error' },
       { status: 500 }

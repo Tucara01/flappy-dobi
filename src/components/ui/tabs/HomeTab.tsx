@@ -9,6 +9,7 @@ import { gameAPI, initializeGameSession, isSessionActive } from "../../../lib/ga
 import { APP_SPLASH_URL } from "../../../lib/constants";
 import ContractStatus from "../ContractStatus";
 import { getPlayerStats, updatePlayerStats, PlayerStats } from "../../../lib/simpleStats";
+import { useFlappyDobiContract } from "../../../hooks/useFlappyDobiContract";
 
 interface HomeTabProps {
   setActiveTab: (tab: Tab) => void;
@@ -40,9 +41,14 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
   const [gameMode, setGameMode] = useState<'home' | 'practice' | 'bet' | 'bet-game' | 'practice-game-over'>('home');
   const [gameResult, setGameResult] = useState<'won' | 'lost' | null>(null);
   const [practiceScore, setPracticeScore] = useState<number>(0);
+  
+  // Hook para acceder al contractGameId y funciones de refetch
+  const { contractGameId, cleanupGameHash, refetchGameData, refetchActiveGame } = useFlappyDobiContract();
 
   // Handle game results
   const handleGameLost = (score: number, gameMode: string) => {
+    console.log(`🎮 Game lost: score=${score}, mode=${gameMode}`);
+    
     if (address) {
       updatePlayerStats(address, score, false);
       setGameStats(getPlayerStats(address));
@@ -50,6 +56,7 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
     
     // Solo ir a la pestaña de contrato si es bet mode
     if (gameMode === 'bet') {
+      console.log('🔄 Setting game result to lost and switching to bet mode');
       setGameResult('lost');
       setGameMode('bet'); // Volver a la pestaña de contrato para mostrar resultado
     } else {
@@ -60,6 +67,8 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
   };
 
   const handleGameWon = (score: number, gameMode: string) => {
+    console.log(`🎮 Game won: score=${score}, mode=${gameMode}`);
+    
     if (address) {
       updatePlayerStats(address, score, true);
       setGameStats(getPlayerStats(address));
@@ -67,6 +76,7 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
     
     // Solo ir a la pestaña de contrato si es bet mode
     if (gameMode === 'bet') {
+      console.log('🔄 Setting game result to won and switching to bet mode');
       setGameResult('won');
       setGameMode('bet'); // Volver a la pestaña de contrato para mostrar resultado
     } else {
@@ -81,12 +91,22 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
     setGameResult(null);
   };
 
-  // Reset game result when starting a new game
+  // Reset game result and refresh contract state when starting a new game
   useEffect(() => {
     if (gameMode === 'bet-game') {
       resetGameResult();
+      
+      // Forzar actualización del estado del contrato para asegurar sincronización
+      console.log('🔄 Refreshing contract state for bet game...');
+      setTimeout(() => {
+        if (refetchGameData && refetchActiveGame) {
+          refetchGameData();
+          refetchActiveGame();
+          console.log('✅ Contract state refreshed');
+        }
+      }, 500); // Pequeño delay para asegurar que el componente esté montado
     }
-  }, [gameMode]);
+  }, [gameMode, refetchGameData, refetchActiveGame]);
 
   // Load stats from localStorage
   useEffect(() => {
@@ -170,6 +190,61 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
             // // console.log('Winnings claimed successfully');
             // Volver al home después de reclamar
             setGameMode('home');
+          }}
+          onEnterGame={() => {
+            // // console.log('Entering bet game...');
+            // Ir al juego cuando el usuario haga clic en "Enter Game"
+            setGameMode('bet-game');
+          }}
+          onPlayAgain={async () => {
+            console.log('🔄 Play Again clicked - cleaning up previous game...');
+            
+            try {
+              // Si hay un juego activo, informar al backend sobre el resultado
+              if (contractGameId) {
+                console.log(`📤 Notifying backend about game ${contractGameId} result: ${gameResult}`);
+                
+                const response = await fetch('/api/games/bet', {
+                  method: 'PUT',
+                  headers: {
+                    'Content-Type': 'application/json',
+                  },
+                  body: JSON.stringify({
+                    gameId: contractGameId,
+                    playerAddress: address,
+                    score: 0, // Score 0 para indicar que se perdió
+                    result: gameResult || 'lost',
+                    gameMode: 'bet'
+                  }),
+                });
+
+                if (response.ok) {
+                  const data = await response.json();
+                  console.log('✅ Backend notified about game result:', data);
+                } else {
+                  console.error('❌ Failed to notify backend:', await response.text());
+                }
+              }
+            } catch (error) {
+              console.error('❌ Error notifying backend:', error);
+            }
+
+            // Limpiar estado del juego anterior
+            setGameResult(null);
+            if (cleanupGameHash && contractGameId) {
+              cleanupGameHash(contractGameId);
+            }
+            
+            // Refrescar estado del contrato antes de regresar al home
+            if (refetchGameData && refetchActiveGame) {
+              console.log('🔄 Refreshing contract state after cleanup...');
+              refetchGameData();
+              refetchActiveGame();
+            }
+            
+            setGameMode('home');
+            
+            console.log('🏠 Returning to home for new game');
           }}
           gameResult={gameResult}
         />
