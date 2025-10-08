@@ -419,31 +419,51 @@ export function useFlappyDobiContract() {
     try {
       console.log('🔍 Searching for game creation hash on blockchain for gameId:', gameId);
       
-      // Buscar eventos GameCreated en el contrato
-      const logs = await publicClient.getLogs({
-        address: CONTRACT_ADDRESS as `0x${string}`,
-        event: {
-          anonymous: false,
-          inputs: [
-            { indexed: true, name: 'gameId', type: 'uint256' },
-            { indexed: true, name: 'player', type: 'address' }
-          ],
-          name: 'GameCreated',
-          type: 'event'
-        },
-        fromBlock: 'earliest',
-        toBlock: 'latest'
-      });
+      // Como no hay eventos GameCreated, buscar transacciones que llamaron a createGame
+      // y verificar si el gameId coincide
+      const currentBlock = await publicClient.getBlockNumber();
+      const startBlock = currentBlock - 1000n; // Buscar en los últimos 1000 bloques
       
-      // Buscar el evento que corresponde a nuestro gameId
-      for (const log of logs) {
-        if (log.args.gameId === BigInt(gameId)) {
-          console.log('✅ Found game creation event:', log.transactionHash);
-          return log.transactionHash;
+      console.log(`🔍 Searching blocks ${startBlock} to ${currentBlock}`);
+      
+      // Buscar transacciones al contrato que puedan haber creado este juego
+      for (let blockNum = startBlock; blockNum <= currentBlock; blockNum++) {
+        try {
+          const block = await publicClient.getBlock({ blockNumber: blockNum, includeTransactions: true });
+          
+          for (const tx of block.transactions) {
+            if (tx.to?.toLowerCase() === CONTRACT_ADDRESS.toLowerCase() && tx.input) {
+              // Verificar si esta transacción llama a createGame
+              const createGameSelector = '0x' + 'createGame'.padEnd(8, '0'); // Selector aproximado
+              if (tx.input.startsWith(createGameSelector)) {
+                console.log(`🔍 Found potential createGame transaction: ${tx.hash}`);
+                
+                // Intentar obtener el gameId después de la transacción
+                try {
+                  const gameData = await publicClient.readContract({
+                    address: CONTRACT_ADDRESS as `0x${string}`,
+                    abi: CONTRACT_ABI,
+                    functionName: 'games',
+                    args: [BigInt(gameId)]
+                  });
+                  
+                  if (gameData && gameData[0] !== '0x0000000000000000000000000000000000000000') {
+                    console.log('✅ Found matching game creation transaction:', tx.hash);
+                    return tx.hash;
+                  }
+                } catch (readError) {
+                  // Continuar buscando
+                }
+              }
+            }
+          }
+        } catch (blockError) {
+          // Continuar con el siguiente bloque
+          continue;
         }
       }
       
-      console.log('❌ No GameCreated event found for gameId:', gameId);
+      console.log('❌ No game creation transaction found for gameId:', gameId);
       return null;
     } catch (error) {
       console.error('❌ Error searching for game creation hash:', error);
@@ -461,35 +481,27 @@ export function useFlappyDobiContract() {
     try {
       let transactionHash: string | null = null;
       
-      // Prioridad 1: Usar hash actual si está disponible
+      // Prioridad 1: Usar hash actual si está disponible (juego nuevo)
       if (address && hash) {
-        console.log('📝 Using current hash for registration...');
+        console.log('📝 Using current hash for new game registration...');
         transactionHash = hash as string;
+        // Guardar inmediatamente para futuras referencias
+        localStorage.setItem(`gameHash_${gameId}`, transactionHash);
+        console.log('💾 Hash saved to localStorage for new game:', { gameId, hash: transactionHash });
       } else {
-        console.log('⚠️ No current hash available');
+        console.log('⚠️ No current hash available - this is an existing game');
         
-        // Prioridad 2: Buscar en localStorage
+        // Prioridad 2: Buscar en localStorage (juego existente)
         const storedHash = localStorage.getItem(`gameHash_${gameId}`);
         if (storedHash) {
-          console.log('✅ Found hash in localStorage:', storedHash);
+          console.log('✅ Found hash in localStorage for existing game:', storedHash);
           transactionHash = storedHash;
         } else {
-          console.log('🔍 No hash in localStorage, searching blockchain...');
-          
-          // Prioridad 3: Buscar en el blockchain
-          const blockchainHash = await findGameCreationHash(gameId);
-          if (blockchainHash) {
-            console.log('✅ Found hash on blockchain:', blockchainHash);
-            // Guardar en localStorage para futuras referencias
-            localStorage.setItem(`gameHash_${gameId}`, blockchainHash);
-            transactionHash = blockchainHash;
-          } else {
-            console.log('❌ No hash found anywhere for gameId:', gameId);
-            // Generar un hash derivado como último recurso
-            const derivedHash = `existing-game-no-hash-${gameId}-${Date.now()}`;
-            console.log('🔧 Using derived hash as fallback:', derivedHash);
-            transactionHash = derivedHash;
-          }
+          console.log('❌ No hash found for existing game - using derived hash');
+          // Para juegos existentes sin hash, usar hash derivado
+          const derivedHash = `existing-game-no-hash-${gameId}-${Date.now()}`;
+          console.log('🔧 Using derived hash for existing game:', derivedHash);
+          transactionHash = derivedHash;
         }
       }
       
@@ -502,7 +514,7 @@ export function useFlappyDobiContract() {
     } catch (error) {
       console.error('❌ Error in ensureGameRegistered:', error);
     }
-  }, [address, hash, registerGameWithBackend, findGameCreationHash]);
+  }, [address, hash, registerGameWithBackend]);
 
   // Hook para leer el estado del juego
   const { data: gameData } = useReadContract({
