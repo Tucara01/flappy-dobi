@@ -1,0 +1,70 @@
+[
+  {
+    "gameId": 33,
+    "playerAddress": "0x7156F6b5DD4007d3524dEdD76E6df5bacC097715",
+    "contractHash": "existing-game-no-hash",
+    "mode": "bet",
+    "status": "completed",
+    "createdAt": 1759871290661,
+    "score": 45,
+    "result": "lost"
+  },
+  {
+    "gameId": 34,
+    "playerAddress": "0x7156F6b5DD4007d3524dEdD76E6df5bacC097715",
+    "contractHash": "0x18204a1fe089f7748fe9ba4512a133fb981c097d17a8969ec5f8e3b102d7799d",
+    "mode": "bet",
+    "status": "active",
+    "createdAt": 1759932533545,
+    "score": 35,
+    "result": "won"
+  },
+  {
+    "gameId": 35,
+    "playerAddress": "0x7156F6b5DD4007d3524dEdD76E6df5bacC097715",
+    "contractHash": "0x1f16c8b3d9403bafbf4c6b991c65fbf16adc8fcbbec17cde7733b2f943f22fe3",
+    "mode": "bet",
+    "status": "completed",
+    "createdAt": 1759932631932,
+    "score": 35,
+    "result": "won"
+  },
+  {
+    "gameId": 36,
+    "playerAddress": "0x7156F6b5DD4007d3524dEdD76E6df5bacC097715",
+    "contractHash": "0xd7f2dd7c3d78e954ecfcc6c116d9505ce8e20eef5c730c7f031ec6cf9689309d",
+    "mode": "bet",
+    "status": "active",
+    "createdAt": 1759937987942,
+    "score": 30,
+    "result": "won"
+  },
+  {
+    "gameId": 37,
+    "playerAddress": "0x7156F6b5DD4007d3524dEdD76E6df5bacC097715",
+    "contractHash": "0x8615f03329b746b19d42c3a03fc1c59e9864da0c33dd48e3d26785aa62722e27",
+    "mode": "bet",
+    "status": "completed",
+    "createdAt": 1759939936774,
+    "score": 0,
+    "result": "lost"
+  },
+  {
+    "gameId": 38,
+    "playerAddress": "0x7156F6b5DD4007d3524dEdD76E6df5bacC097715",
+    "contractHash": "0xf6d24fa581e899fb8ef099f4f859ebe944a64f35e16ddaa298253bc22e7e58e6",
+    "mode": "bet",
+    "status": "completed",
+    "createdAt": 1759940594182,
+    "score": 0,
+    "result": "lost"
+  },
+  {
+    "gameId": 39,
+    "playerAddress": "0x7156F6b5DD4007d3524dEdD76E6df5bacC097715",
+    "contractHash": "0x8c9462f166ec62d3b98e5c6f0add8c840811741848b9c3b1c0a17ec5171f40ac",
+    "mode": "bet",
+    "status": "active",
+    "createdAt": 1759952634353
+  }
+]

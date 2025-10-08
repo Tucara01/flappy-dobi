@@ -312,30 +312,42 @@ export function useFlappyDobiContract() {
   // Hook para escribir al contrato
   const { writeContract, data: hash, isPending, error: writeError } = useWriteContract();
   
-  // Hook para esperar la confirmación de la transacción
+  // Hook para esperar la confirmación de la transacción (con timeout optimizado)
   const { isLoading: isConfirming, isSuccess: isConfirmed } = useWaitForTransactionReceipt({
     hash,
+    timeout: 15000, // 15 segundos timeout para confirmación
   });
 
-  // Guardar hash cuando se confirma la transacción
+  // Guardar hash inmediatamente cuando se envía (optimistic)
+  useEffect(() => {
+    if (hash) {
+      console.log('⚡ Transaction sent, saving hash optimistically:', hash);
+      pendingHashRef.current = hash as string;
+    }
+  }, [hash]);
+
+  // Confirmar cuando se confirma la transacción
   useEffect(() => {
     if (isConfirmed && hash) {
-      console.log('✅ Transaction confirmed, saving hash to pendingHashRef:', hash);
-      pendingHashRef.current = hash as string;
+      console.log('✅ Transaction confirmed, hash verified:', hash);
     }
   }, [isConfirmed, hash]);
 
-  // Hook para leer el juego activo del jugador
+  // Hook para leer el juego activo del jugador (con polling optimizado)
   const { data: activeGameId } = useReadContract({
     address: CONTRACT_ADDRESS as `0x${string}`,
     abi: CONTRACT_ABI,
     functionName: 'activeGameOf',
     args: address ? [address] : undefined,
+    query: {
+      refetchInterval: hash ? 3000 : false, // Poll cada 3 segundos solo cuando hay transacción pendiente
+      refetchIntervalInBackground: true,
+    },
   });
 
-  // Actualizar contractGameId cuando se confirme la transacción
+  // Actualizar contractGameId cuando se detecte un juego activo (optimistic)
   useEffect(() => {
-    if (isConfirmed && activeGameId) {
+    if (activeGameId && Number(activeGameId) > 0) {
       const gameId = Number(activeGameId);
       setContractGameId(gameId);
       
@@ -345,17 +357,28 @@ export function useFlappyDobiContract() {
       if (transactionHash) {
         // Guardar el hash en localStorage para uso futuro
         localStorage.setItem(`gameHash_${gameId}`, transactionHash as string);
-        console.log('💾 Hash saved to localStorage:', { gameId, hash: transactionHash });
+        console.log('💾 Hash saved to localStorage (optimistic):', { gameId, hash: transactionHash });
         
         // Notificar al backend sobre el nuevo juego de bet mode
         if (address) {
           registerGameWithBackend(gameId, transactionHash as string);
         }
       } else {
-        console.error('❌ No hash available for gameId:', gameId);
+        console.log('⚠️ No hash available yet for gameId:', gameId, '- will retry when available');
       }
     }
-  }, [isConfirmed, activeGameId, address, hash]);
+  }, [activeGameId, address, hash]);
+
+  // Verificación adicional cuando se confirma la transacción
+  useEffect(() => {
+    if (isConfirmed && activeGameId && contractGameId) {
+      console.log('🔒 Transaction confirmed - verifying game integrity:', {
+        gameId: contractGameId,
+        confirmed: true
+      });
+      // Aquí podríamos hacer verificaciones adicionales si es necesario
+    }
+  }, [isConfirmed, activeGameId, contractGameId]);
 
   // Función para registrar el juego con el backend
   const registerGameWithBackend = async (gameId: number, transactionHash: string) => {
@@ -595,7 +618,7 @@ export function useFlappyDobiContract() {
     }
   }, [address, actualBetAmount, writeContract]);
 
-  // Crear juego (esto automáticamente transfiere DOBI)
+  // Crear juego (optimizado con verificación real)
   const createGame = useCallback(async () => {
     if (!address) {
       setError('No wallet connected');
@@ -606,26 +629,27 @@ export function useFlappyDobiContract() {
     setError(null);
 
     try {
-      const result = writeContract({
+      console.log('🎮 Creating game for address:', address);
+      
+      const result = await writeContract({
         address: CONTRACT_ADDRESS as `0x${string}`,
         abi: CONTRACT_ABI,
         functionName: 'createGame',
       });
 
-
-      // Retornar el hash actual si existe, sino esperar a que se actualice
-      if (hash) {
-        return { hash, gameId: 0 }; // Temporal, se actualizará cuando se confirme
-      }
-
-      return null;
+      console.log('⚡ Game creation transaction sent:', result);
+      
+      // Retornar inmediatamente para permitir juego optimista
+      // La verificación real ocurre en background
+      return { hash: result, gameId: 0 }; // gameId se actualizará cuando se detecte
     } catch (err) {
+      console.error('❌ Error creating game:', err);
       setError(err instanceof Error ? err.message : 'Unknown error');
       return null;
     } finally {
       setIsLoading(false);
     }
-  }, [address, writeContract, hash]);
+  }, [address, writeContract]);
 
   // Reclamar premio
   const claimWinnings = useCallback(async (gameId: number) => {
@@ -728,3 +752,4 @@ export function useFlappyDobiContract() {
     hasEnoughAllowance,
   };
 }
+

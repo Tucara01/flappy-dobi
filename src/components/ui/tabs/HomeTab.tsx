@@ -50,6 +50,8 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
       currentGameMode: gameMode
     });
     
+    // Actualizar estadísticas locales para ambos modos (practice y bet)
+    // El contador de "Total Games" debe incrementarse en ambos casos
     if (address) {
       updatePlayerStats(address, score, false);
       setGameStats(getPlayerStats(address));
@@ -71,6 +73,8 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
   };
 
   const handleGameWon = (score: number, gameMode: string) => {
+    // Actualizar estadísticas locales para ambos modos (practice y bet)
+    // El contador de "Total Games" debe incrementarse en ambos casos
     if (address) {
       updatePlayerStats(address, score, true);
       setGameStats(getPlayerStats(address));

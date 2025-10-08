@@ -133,6 +133,13 @@ export const APP_REQUIRED_CHAINS: string[] = [];
  */
 export const RETURN_URL: string | undefined = undefined;
 
+// --- Game Configuration ---
+/**
+ * The minimum score required to win a bet game.
+ * Must be synchronized with the smart contract and backend.
+ */
+export const WIN_THRESHOLD: number = 50
+
 // PLEASE DO NOT UPDATE THIS
 export const SIGNED_KEY_REQUEST_VALIDATOR_EIP_712_DOMAIN = {
   name: 'Farcaster SignedKeyRequestValidator',
