@@ -35,7 +35,10 @@
     "supports-color": "10.2.0",
     "strip-ansi": "7.1.0",
     "chalk": "5.6.0",
-    "ansi-styles": "6.2.1"
+    "ansi-styles": "6.2.1",
+    "valtio": {
+      "use-sync-external-store": "npm:use-sync-external-store@^1.2.2"
+    }
   },
   "dependencies": {
     "@farcaster/auth-client": ">=0.3.0 <1.0.0",
@@ -71,7 +74,7 @@
   "devDependencies": {
     "@types/inquirer": "^9.0.8",
     "@types/node": "^20",
-    "@types/react": "^18.3.24",
+    "@types/react": "^19.2.2",
     "@types/react-dom": "^18.3.7",
     "crypto": "^1.0.1",
     "eslint": "^8",
@@ -100,7 +103,8 @@
     "supports-color": "10.2.0",
     "strip-ansi": "7.1.0",
     "chalk": "5.6.0",
-    "ansi-styles": "6.2.1"
+    "ansi-styles": "6.2.1",
+    "valtio/use-sync-external-store": "npm:use-sync-external-store@^1.2.2"
   },
   "pnpm": {
     "overrides": {
@@ -120,7 +124,10 @@
       "supports-color": "10.2.0",
       "strip-ansi": "7.1.0",
       "chalk": "5.6.0",
-      "ansi-styles": "6.2.1"
+      "ansi-styles": "6.2.1",
+      "valtio": {
+        "use-sync-external-store": "npm:use-sync-external-store@^1.2.2"
+      }
     }
   }
 }
