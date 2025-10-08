@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useAccount } from 'wagmi';
+import { useAccount, useWaitForTransactionReceipt } from 'wagmi';
 import { useFlappyDobiContract } from '../../hooks/useFlappyDobiContract';
 
 interface ContractStatusProps {
@@ -13,10 +13,13 @@ interface ContractStatusProps {
 const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimSuccess, onEnterGame, onPlayAgain, gameResult }) => {
   const { address } = useAccount();
   const [isCreatingGame, setIsCreatingGame] = useState(false);
+  const [isApproving, setIsApproving] = useState(false);
   const [hasCalledOnGameCreated, setHasCalledOnGameCreated] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState('');
   const [loadingStep, setLoadingStep] = useState(0);
   const [showGameResult, setShowGameResult] = useState(false);
+  const [isClaiming, setIsClaiming] = useState(false);
+  const [claimHash, setClaimHash] = useState<string | null>(null);
   const {
     approveDobi,
     createGame,
@@ -33,15 +36,11 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
     hasEnoughAllowance
   } = useFlappyDobiContract();
 
-  // Debug logging
-  // console.log('ContractStatus render:', {
-  //   hasEnoughAllowance,
-  //   userDobiAllowance,
-  //   betAmount,
-  //   isConfirmed,
-  //   hasActiveGame,
-  //   currentGame: currentGame?.status
-  // });
+  // Hook para detectar cuando la transacción de claim se confirma
+  const { data: claimReceipt, isSuccess: isClaimConfirmed } = useWaitForTransactionReceipt({
+    hash: claimHash as `0x${string}`,
+  });
+
 
   // Detectar cuando la aprobación se confirma y crear el juego automáticamente
   useEffect(() => {
@@ -49,23 +48,45 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
       // La aprobación se confirmó, crear el juego automáticamente
       const createGameAfterApproval = async () => {
         try {
-          // Activar loading inmediatamente para evitar que aparezca el botón amarillo
+          // Resetear estado de aprobación y activar loading para crear juego
+          setIsApproving(false);
           setIsCreatingGame(true);
+          setLoadingMessage('Creating game after approval...');
           const hash = await createGame();
           if (hash) {
-            // // console.log('Game creation transaction sent after approval:', hash);
+            console.log('🎮 Game creation initiated after approval');
           }
         } catch (error) {
-          // console.error('Error creating game after approval:', error);
+          console.error('Error creating game after approval:', error);
           setIsCreatingGame(false);
         }
       };
-      // Reducir delay a 1 segundo en lugar de esperar el useEffect
-      setTimeout(createGameAfterApproval, 1000);
+      // Reducir delay a 100ms para respuesta más rápida
+      setTimeout(createGameAfterApproval, 100);
     }
   }, [isConfirmed, hasEnoughAllowance, hasActiveGame, isCreatingGame, createGame]);
 
   // PRIORIDAD: gameResult del componente padre (más confiable)
+  // Resetear estado cuando el juego termina (gana o pierde)
+  useEffect(() => {
+    if (hasActiveGame && currentGame?.status && (currentGame.status === 'Won' || currentGame.status === 'Lost')) {
+      // El juego terminó (ganó o perdió), mostrar resultado
+      setHasCalledOnGameCreated(false);
+      setShowGameResult(true);
+    } else {
+      // No mostrar resultado si no hay juego activo o está pendiente
+      setShowGameResult(false);
+    }
+  }, [hasActiveGame, currentGame?.status]);
+
+  // Efecto adicional para detectar cuando el juego cambia a Lost
+  useEffect(() => {
+    if (currentGame?.status === 'Lost') {
+      setShowGameResult(true);
+    }
+  }, [currentGame?.status]);
+
+  // Efecto para detectar gameResult del componente padre
   useEffect(() => {
     console.log(`🔍 ContractStatus: gameResult changed to: ${gameResult}`);
     
@@ -90,6 +111,28 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
       setShowGameResult(true);
     }
   }, [hasActiveGame, currentGame?.status, gameResult]);
+
+  // Efecto para detectar cuando el claim se confirma
+  useEffect(() => {
+    if (isClaimConfirmed && claimReceipt) {
+      console.log('✅ Claim transaction confirmed!');
+      setIsClaiming(false);
+      setClaimHash(null);
+      
+      // Resetear toda la UI para volver al estado inicial
+      setShowGameResult(false);
+      setIsCreatingGame(false);
+      setIsApproving(false);
+      setHasCalledOnGameCreated(false);
+      setLoadingMessage('');
+      setLoadingStep(0);
+      
+      // Llamar callback de éxito si existe
+      if (onClaimSuccess) {
+        onClaimSuccess();
+      }
+    }
+  }, [isClaimConfirmed, claimReceipt, onClaimSuccess]);
 
   // Activar loading cuando la transacción de creación se confirma
   useEffect(() => {
@@ -131,7 +174,7 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
         }
         return prev;
       });
-    }, 800); // Cambiar mensaje cada 800ms
+    }, 800); // Cambiar mensaje cada 800ms para coincidir con carga real
 
     return () => clearInterval(interval);
   }, [isCreatingGame]);
@@ -140,15 +183,17 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
     try {
       // Resetear estado para nuevo juego
       setHasCalledOnGameCreated(false);
+      setLoadingMessage('Approving DOBI tokens...');
+      setIsApproving(true);
       const hash = await approveDobi();
       if (hash) {
-        // // console.log('DOBI approval transaction sent:', hash);
-        
+        console.log('🔓 Approval transaction sent:', hash);
         // El useEffect detectará cuando isConfirmed cambie y hasEnoughAllowance sea true
         // Reducido delay para respuesta más rápida
       }
     } catch (error) {
-      // console.error('Error approving DOBI:', error);
+      console.error('Error approving DOBI:', error);
+      setIsApproving(false);
     }
   };
 
@@ -156,13 +201,15 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
     try {
       // Resetear estado para nuevo juego
       setHasCalledOnGameCreated(false);
+      setLoadingMessage('Creating new game...');
+      setIsCreatingGame(true);
       const hash = await createGame();
       if (hash) {
-        // // console.log('Game creation transaction sent:', hash);
+        console.log('🎮 Game creation transaction sent:', hash);
         // No activar loading aquí, se activará cuando isConfirmed sea true
       }
     } catch (error) {
-      // console.error('Error creating game:', error);
+      console.error('Error creating game:', error);
       setIsCreatingGame(false);
     }
   };
@@ -183,6 +230,7 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
   };
 
 
+
   const formatTokenAmount = (amount: number) => {
     if (!amount || amount === 0) return '0.00';
     // Si el amount ya está en formato DOBI (no en wei), devolverlo directamente
@@ -191,6 +239,96 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
     }
     // Si está en wei, convertir a DOBI
     return (amount / 1e18).toFixed(2);
+  };
+
+  // Función para verificar el estado real del juego en el backend
+  const checkGameStatus = async () => {
+    if (!address) return null;
+    
+    try {
+      const response = await fetch(`/api/games/check-status?playerAddress=${address}`);
+      const result = await response.json();
+      return result;
+    } catch (error) {
+      console.error('Error checking game status:', error);
+      return null;
+    }
+  };
+
+  // Función para limpiar el estado del juego y resetear a bet mode
+  const clearGameState = async () => {
+    if (!address) return;
+    
+    try {
+      const response = await fetch('/api/games/clear-active-game', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerAddress: address })
+      });
+      const result = await response.json();
+      
+      if (result.success) {
+        // Resetear el estado del componente para volver al menú de bet
+        setShowGameResult(false);
+        setIsCreatingGame(false);
+        setIsApproving(false);
+        setHasCalledOnGameCreated(false);
+        setLoadingMessage('');
+        setLoadingStep(0);
+      }
+    } catch (error) {
+      console.error('Error clearing game state:', error);
+    }
+  };
+
+  // Función para manejar el claim
+  const handleClaim = async () => {
+    if (!address) return;
+    
+    // Verificar el estado real del juego
+    const gameStatus = await checkGameStatus();
+    
+    if (!gameStatus || !gameStatus.betGame) {
+      // No hay juego en el backend, limpiar estado y volver a bet mode
+      console.log('🔄 No game found in backend, resetting to bet mode...');
+      await clearGameState();
+      return;
+    }
+    
+    if (gameStatus.betGame.status === 'Won') {
+      // Hay un juego ganado, proceder con el claim del smart contract
+      console.log('💰 Claiming winnings from smart contract...');
+      setIsClaiming(true);
+      try {
+        const hash = await claimWinnings(gameStatus.betGame.gameId);
+        if (hash) {
+          setClaimHash(hash);
+          console.log('🔄 Claim transaction sent:', hash);
+        } else {
+          setIsClaiming(false);
+        }
+      } catch (error) {
+        console.error('Error claiming winnings:', error);
+        setIsClaiming(false);
+      }
+    } else {
+      // El juego no está marcado como ganado, limpiar estado y volver a bet mode
+      console.log('🔄 Game not won, resetting to bet mode...');
+      await clearGameState();
+    }
+  };
+
+
+  // Función para volver al contrato (botón "Back to Contract")
+  const handleBackToContract = async () => {
+    if (!address) return;
+    
+    
+    // Limpiar estado y ir a home
+    await clearGameState();
+    
+    // Navegar a home
+    window.location.href = '/';
   };
 
   // Componente para mostrar resultado del juego
@@ -356,8 +494,8 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
       </div>
       )}
 
-      {/* Current Game Status - Solo mostrar si no hay resultado del juego */}
-      {!showGameResult && hasActiveGame && currentGame && (
+      {/* Current Game Status - Solo mostrar si no hay resultado del juego y NO está pendiente */}
+      {!showGameResult && hasActiveGame && currentGame && currentGame.status !== 'Pending' && (
         <div className="mb-8 p-6 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl shadow-lg">
           <div className="flex items-center gap-3 mb-4">
             <div className="bg-gradient-to-r from-blue-500 to-indigo-600 p-2 rounded-xl">
@@ -387,8 +525,9 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
       {/* Action Buttons - Solo mostrar si no hay resultado del juego */}
       {!showGameResult && (
         <div className="space-y-4">
-        {/* Show approve/create buttons only when no active game OR when game is lost, AND not creating game */}
-        {(!hasActiveGame || (hasActiveGame && currentGame?.status === 'Lost')) && !hasEnoughAllowance && !isCreatingGame && (
+        
+        {/* Show approve button when no active game and not enough allowance and not creating game and not approving */}
+        {!hasActiveGame && !hasEnoughAllowance && !isCreatingGame && !isApproving && (
           <button
             onClick={handleApprove}
             disabled={isLoading}
@@ -405,7 +544,7 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
           </button>
         )}
 
-        {(!hasActiveGame || (hasActiveGame && currentGame?.status === 'Lost')) && hasEnoughAllowance && !isCreatingGame && (
+        {!hasActiveGame && hasEnoughAllowance && !isCreatingGame && !isApproving && (
           <button
             onClick={handleCreateGame}
             disabled={isLoading}
@@ -563,6 +702,33 @@ const ContractStatus: React.FC<ContractStatusProps> = ({ onGameCreated, onClaimS
           </button>
         )}
 
+        {/* Show loading state when approving */}
+        {isApproving && (
+          <div className="space-y-6">
+            <div className="text-center text-gray-600 py-4">
+              <div className="text-xl font-bold mb-3 flex items-center justify-center gap-3">
+                <span className="animate-pulse text-2xl">🔓</span> 
+                <span className="bg-gradient-to-r from-yellow-600 to-orange-600 bg-clip-text text-transparent">
+                  {loadingMessage}
+                </span>
+              </div>
+              <div className="text-sm text-gray-500 mb-4">
+                Please wait while we approve your DOBI tokens...
+              </div>
+              {/* Progress bar */}
+              <div className="w-full bg-gray-200 rounded-full h-3 shadow-inner">
+                <div 
+                  className="bg-gradient-to-r from-yellow-500 to-orange-600 h-3 rounded-full transition-all duration-500 ease-out shadow-lg animate-pulse"
+                  style={{ width: '100%' }}
+                ></div>
+              </div>
+            </div>
+            <div className="w-full bg-gradient-to-r from-yellow-500 to-orange-600 text-white font-bold py-6 px-8 rounded-2xl flex items-center justify-center gap-4 text-xl shadow-2xl">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white"></div>
+              <span className="animate-pulse">Approving tokens...</span>
+            </div>
+          </div>
+        )}
         {/* Show loading state when creating game */}
         {isCreatingGame && (
           <div className="space-y-6">

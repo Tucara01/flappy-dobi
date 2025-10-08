@@ -71,9 +71,18 @@ interface FlappyBirdGameProps {
 }
 
 const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBackToHome, playerAddress, onGameLost, onGameWon }) => {
+  // Canvas bounds - Define before using
+  const CANVAS_WIDTH = 800;
+  const CANVAS_HEIGHT = 1200;
+  const CEILING_HEIGHT = 50; // Increased ceiling height
+  const GROUND_HEIGHT = CANVAS_HEIGHT - 100; // Increased ground height to account for scaling
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameLoopRef = useRef<number | undefined>(undefined);
   const lastTimeRef = useRef<number>(0);
+  const hasNotifiedGameOver = useRef<boolean>(false);
+  const lastJumpTimeRef = useRef<number>(0);
+  const jumpCooldownRef = useRef<number>(20); // Reduced cooldown for better responsiveness
   
   // Sound effects
   const { playJumpSound, playScoreSound, playCollisionSound, playPowerUpSound, playGameOverSound } = useSound();
@@ -122,8 +131,8 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
 
   // Game objects
   const [bird, setBird] = useState<Bird>({
-    x: 200, // 2x
-    y: 300, // 2x
+    x: CANVAS_WIDTH / 4, // Start at 1/4 of canvas width
+    y: CANVAS_HEIGHT / 3, // Start at 1/3 of canvas height (higher up)
     velocity: 0,
     rotation: 0
   });
@@ -135,7 +144,6 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
   const [activePowerUps, setActivePowerUps] = useState<{[key: string]: number}>({});
   const [showCelebration, setShowCelebration] = useState(false);
   const [lastScore, setLastScore] = useState(0);
-  const [stars, setStars] = useState<Star[]>([]);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   
   // Pre-create gradients for better performance
@@ -208,52 +216,6 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
     // }]);
   }, []);
 
-  const createStars = useCallback((canvasWidth: number, canvasHeight: number) => {
-    const newStars: Star[] = [];
-    const starCount = 60; // Reduced for better mobile performance
-    
-    // Create a grid-based distribution for more uniform coverage
-    const gridCols = Math.ceil(Math.sqrt(starCount * (canvasWidth / canvasHeight)));
-    const gridRows = Math.ceil(starCount / gridCols);
-    const cellWidth = (canvasWidth + 200) / gridCols; // +200 for off-screen stars
-    const cellHeight = canvasHeight / gridRows;
-    
-    let starIndex = 0;
-    
-    // Fill the grid with stars
-    for (let row = 0; row < gridRows && starIndex < starCount; row++) {
-      for (let col = 0; col < gridCols && starIndex < starCount; col++) {
-        // Add some randomness within each grid cell for natural look
-        const baseX = col * cellWidth;
-        const baseY = row * cellHeight;
-        const randomOffsetX = (Math.random() - 0.5) * cellWidth * 0.8; // 80% of cell width
-        const randomOffsetY = (Math.random() - 0.5) * cellHeight * 0.8; // 80% of cell height
-        
-        newStars.push({
-          x: Math.max(0, baseX + randomOffsetX), // Ensure stars don't go negative
-          y: Math.max(0, Math.min(canvasHeight - 1, baseY + randomOffsetY)), // Clamp to canvas height
-          size: Math.random() * 2 + 1, // Size between 1-3 pixels
-          speed: Math.random() * 0.5 + 0.1, // Speed between 0.1-0.6
-          opacity: Math.random() * 0.8 + 0.2 // Opacity between 0.2-1.0
-        });
-        starIndex++;
-      }
-    }
-    
-    // Add some additional random stars for extra variety
-    const remainingStars = starCount - newStars.length;
-    for (let i = 0; i < remainingStars; i++) {
-      newStars.push({
-        x: Math.random() * (canvasWidth + 200),
-        y: Math.random() * canvasHeight,
-        size: Math.random() * 2 + 1,
-        speed: Math.random() * 0.5 + 0.1,
-        opacity: Math.random() * 0.8 + 0.2
-      });
-    }
-    
-    return newStars;
-  }, []);
 
   const updatePowerUps = useCallback(() => {
     setPowerUps(prev => 
@@ -265,46 +227,6 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
     );
   }, []);
 
-  const updateStars = useCallback((canvasWidth: number) => {
-    setStars(prev => {
-      // If no stars exist, create them
-      if (prev.length === 0) {
-        const canvas = canvasRef.current;
-        if (canvas) {
-          return createStars(canvas.width, canvas.height);
-        } else {
-          return createStars(800, 600);
-        }
-      }
-      
-      return prev.map(star => {
-        let newX = star.x - star.speed;
-        // Reset star position when it goes off screen
-        if (newX < -star.size) {
-          // Use a more uniform distribution for re-entry
-          const canvas = canvasRef.current;
-          const canvasHeight = canvas ? canvas.height : (window.innerHeight || 800);
-          
-          // Distribute re-entry across the full height more evenly
-          const heightSections = 8; // Divide height into 8 sections
-          const sectionHeight = canvasHeight / heightSections;
-          const randomSection = Math.floor(Math.random() * heightSections);
-          const randomY = randomSection * sectionHeight + Math.random() * sectionHeight;
-          
-          newX = canvasWidth + Math.random() * 200; // Randomize re-entry position
-          return {
-            ...star,
-            x: newX,
-            y: Math.max(0, Math.min(canvasHeight - 1, randomY)) // Clamp to canvas height
-          };
-        }
-        return {
-          ...star,
-          x: newX
-        };
-      });
-    });
-  }, [createStars]);
 
   const checkPowerUpCollision = useCallback(() => {
     powerUps.forEach(powerUp => {
@@ -374,16 +296,6 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
         setImages(loadedImages);
         setImagesLoaded(true);
         
-        // Initialize stars for the starry background
-        const canvas = canvasRef.current;
-        if (canvas) {
-          const initialStars = createStars(canvas.width, canvas.height);
-          setStars(initialStars);
-        } else {
-          // Fallback: create stars with default dimensions
-          const fallbackStars = createStars(800, 600);
-          setStars(fallbackStars);
-        }
         
         // App ready signal is now handled by the main App component
       } catch (error) {
@@ -546,8 +458,8 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
     const deltaTime = currentTime - lastTimeRef.current;
     lastTimeRef.current = currentTime;
 
-    // Enable obstacles after 2 seconds
-    if (!obstaclesEnabled && gameStats.gameStartTime > 0 && Date.now() - gameStats.gameStartTime > 2000) {
+    // Enable obstacles immediately when game starts
+    if (!obstaclesEnabled && gameStats.gameStartTime > 0) {
       setObstaclesEnabled(true);
     }
 
@@ -558,16 +470,15 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
       const newRotation = Math.min(Math.max(newVelocity * 3, -30), 30);
 
       // Check ceiling collision
-      if (newY < 25) { // 2x - Ceiling at 25px from top
-        newY = 25;
+      if (newY < CEILING_HEIGHT) {
+        newY = CEILING_HEIGHT;
         return { ...prevBird, y: newY, velocity: 0, rotation: 0 };
       }
 
       // Check ground collision
-      if (newY > 1100 - BIRD_SIZE) { // 2x
+      if (newY > GROUND_HEIGHT - BIRD_SIZE) {
         // Capturar el score actual antes de actualizar el estado
         const currentScore = gameState.score;
-        
         setGameState(prev => {
           const newState = { ...prev, isGameOver: true };
           // Submit score when game ends
@@ -598,7 +509,6 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
             console.log('🎮 Game ID being sent to backend:', contractGameId);
             
             if (!contractGameId || contractGameId <= 0) {
-              // console.error('❌ Invalid game ID for bet mode:', contractGameId);
               return newState;
             }
             
@@ -607,26 +517,16 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(requestBody)
             }).then(response => {
-              // // console.log('📥 Response received:', {
-                //   status: response.status,
-              //   statusText: response.statusText,
-              //   ok: response.ok
-              // });
               
               if (response.ok) {
-                // // console.log('✅ Bet game loss notification sent successfully');
                 return response.json();
               } else {
-                // console.error('❌ Failed to notify bet game loss:', response.status);
                 return response.text().then(text => {
-                  // console.error('❌ Error response body:', text);
                   throw new Error(`HTTP ${response.status}: ${text}`);
                 });
               }
             }).then(data => {
-              // // console.log('📋 Response data:', data);
             }).catch(error => {
-              // console.error('❌ Error notifying bet game loss:', error);
             });
           }
           
@@ -641,7 +541,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
           onGameLost(currentScore);
         }
         
-        return { ...prevBird, y: 400 - BIRD_SIZE, velocity: 0 };
+        return { ...prevBird, y: GROUND_HEIGHT - BIRD_SIZE, velocity: 0 };
       }
 
       return {
@@ -679,11 +579,9 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
       newObstacles.forEach((obstacle, index) => {
         if (!obstacle.passed && obstacle.x + OBSTACLE_WIDTH < bird.x) {
           obstacle.passed = true;
-          // // console.log(`Obstacle ${index} passed! Bird x: ${bird.x}, Obstacle x: ${obstacle.x}`);
           // Only add points once per obstacle, not for each part
           setGameState(prev => {
-            const newScore = prev.score + 0.5;
-            // // console.log('Score updated from', prev.score, 'to', newScore);
+            const newScore = prev.score + 1;
             if (newScore > lastScore) {
               setLastScore(newScore);
               // Removed celebration splash effect
@@ -704,7 +602,6 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               if (prev.gameId) {
                 if (gameMode === 'bet' && contractGameId) {
                   // Para juegos de bet, notificar al backend sobre la victoria
-                  // // console.log('Player won bet game! Notifying backend...');
                   
                   // Notificar al backend sobre la victoria (async)
                   fetch('/api/games/bet', {
@@ -717,12 +614,10 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
                     })
                   }).then(response => {
                     if (response.ok) {
-                      // // console.log('Bet game victory registered with backend');
                     } else {
                       response.text().then(text => console.warn('Failed to register bet game victory:', text));
                     }
                   }).catch(error => {
-                    // console.error('Error registering bet game victory:', error);
                   });
                   
                   // También enviar al endpoint de evaluación del contrato
@@ -803,11 +698,6 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
     // Update background
     setBackgroundOffset(prev => (prev + 2) % 800); // Background scroll speed
 
-    // Update stars
-    const canvas = canvasRef.current;
-    if (canvas) {
-      updateStars(canvas.width);
-    }
 
     // Check collisions
     obstacles.forEach(obstacle => {
@@ -846,7 +736,6 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
             console.log('🎮 Game ID being sent to backend:', contractGameId);
             
             if (!contractGameId || contractGameId <= 0) {
-              // console.error('❌ Invalid game ID for bet mode:', contractGameId);
               return newState;
             }
             
@@ -855,19 +744,11 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(requestBody)
             }).then(response => {
-              // // console.log('📥 Response received:', {
-              //   status: response.status,
-              //   statusText: response.statusText,
-              //   ok: response.ok
-              // });
               
               if (response.ok) {
-                // // console.log('✅ Bet game loss notification sent successfully');
                 return response.json();
               } else {
-                // console.error('❌ Failed to notify bet game loss:', response.status);
                 return response.text().then(text => {
-                  // console.error('❌ Error response body:', text);
                   throw new Error(`HTTP ${response.status}: ${text}`);
                 });
               }
@@ -879,7 +760,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
                 cleanupGameHash(contractGameId);
               }
             }).catch(error => {
-              // console.error('❌ Error notifying bet game loss:', error);
+              console.error('❌ Error notifying bet game loss:', error);
             });
           }
           
@@ -889,15 +770,16 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
         // Removed red splash effect on obstacle collision
         playCollisionSound();
         
-        // Notify parent component that game was lost
-        if (onGameLost) {
+        // Notify parent component that game was lost (only once)
+        if (onGameLost && !hasNotifiedGameOver.current) {
+          hasNotifiedGameOver.current = true;
           onGameLost(gameState.score);
         }
       }
     });
 
     gameLoopRef.current = requestAnimationFrame(gameLoop);
-  }, [gameState.isPlaying, gameState.isGameOver, bird.x, bird.y, obstacles, obstaclesEnabled, gameStats.gameStartTime, updateParticles, updatePowerUps, updateStars, checkPowerUpCollision, createParticles, createPowerUp, playGameOverSound, playScoreSound, playCollisionSound, submitScore]);
+  }, [gameState.isPlaying, gameState.isGameOver, bird.x, bird.y, obstacles, obstaclesEnabled, gameStats.gameStartTime, updateParticles, updatePowerUps, checkPowerUpCollision, createParticles, createPowerUp, playGameOverSound, playScoreSound, playCollisionSound, submitScore]);
 
   // Start game loop
   useEffect(() => {
@@ -913,23 +795,27 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
     };
   }, [gameState.isPlaying, gameState.isGameOver, gameLoop]);
 
-  // Handle jump
-  const handleJump = useCallback(async () => {
+  // Handle jump - Optimized for immediate response
+  const handleJump = useCallback(async (): Promise<void> => {
+    const currentTime = Date.now();
+    
+    // Verificar cooldown para evitar saltos múltiples
+    if (currentTime - lastJumpTimeRef.current < jumpCooldownRef.current) {
+      return; // Silently ignore to reduce console spam
+    }
+    
+    lastJumpTimeRef.current = currentTime;
+    
     // En modo bet, no permitir reiniciar si el juego ya terminó
     if (gameMode === 'bet' && gameState.isGameOver) {
-      // // console.log('🚫 Cannot restart game in bet mode after game over');
       return;
     }
     
     if (!gameState.isPlaying) {
-      // // console.log('🎮 Starting new game, mode:', gameMode);
-      
       // Create a new game when starting with the correct mode
       const gameId = await createGame(gameMode);
-      // // console.log('🎮 Game creation result:', gameId);
       
       // Iniciar el juego independientemente del gameId
-      // El gameId se actualizará cuando se confirme la transacción
       setGameState(prev => ({ 
         ...prev, 
         isPlaying: true,
@@ -939,39 +825,43 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
         canClaimReward: false,
         gameId: gameId || undefined
       }));
-      setBird(prev => ({ ...prev, y: 300, velocity: 0, rotation: 0 })); // 2x
+      hasNotifiedGameOver.current = false;
+      setBird(prev => ({ ...prev, y: CANVAS_HEIGHT / 3, velocity: 0, rotation: 0 }));
       setObstacles([]);
       
       if (gameId) {
-        // // console.log('✅ Game started successfully with ID:', gameId);
-      } else {
-        // // console.log('✅ Game started, waiting for transaction confirmation...');
+        setParticles([]);
+        setPowerUps([]);
+        setActivePowerUps({});
+        setShowCelebration(false);
+        setLastScore(0);
+        setObstaclesEnabled(false);
+        setGameStats({
+          powerUpsUsed: 0,
+          obstaclesPassed: 0,
+          gameStartTime: Date.now(),
+          powerUpCounts: { magnet: 0, multiplier: 0 }
+        });
+        setObstaclesEnabled(true);
       }
-      setParticles([]);
-      setPowerUps([]);
-      setActivePowerUps({});
-      setShowCelebration(false);
-      setLastScore(0);
-      setObstaclesEnabled(false);
-      setGameStats({
-        powerUpsUsed: 0,
-        obstaclesPassed: 0,
-        gameStartTime: Date.now(),
-        powerUpCounts: { magnet: 0, multiplier: 0 }
+    } else if (gameState.isPlaying && !gameState.isGameOver) {
+      // Saltar durante el juego - Optimizado para respuesta inmediata
+      setBird(prev => {
+        // Create particles at current bird position
+        createParticles(prev.x + BIRD_SIZE/2, prev.y + BIRD_SIZE/2, 5, '#ffffff');
+        return { ...prev, velocity: JUMP_FORCE };
       });
-    } else if (!gameState.isGameOver) {
-      setBird(prev => ({ ...prev, velocity: JUMP_FORCE }));
-      createParticles(bird.x, bird.y, 5, '#ffffff');
       playJumpSound();
-    } else {
-      // Restart game
+    } else if (gameState.isGameOver) {
+      // Restart game en modo práctica cuando termina
       setGameState(prev => ({ 
         ...prev, 
         isPlaying: false, 
         isGameOver: false, 
         score: 0 
       }));
-      setBird({ x: 200, y: 300, velocity: 0, rotation: 0 }); // 2x
+      hasNotifiedGameOver.current = false;
+      setBird({ x: CANVAS_WIDTH / 4, y: CANVAS_HEIGHT / 2, velocity: 0, rotation: 0 });
       setObstacles([]);
       setParticles([]);
       setPowerUps([]);
@@ -980,26 +870,58 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
       setLastScore(0);
       setObstaclesEnabled(false);
       
-      // Reinitialize stars for restart
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const restartStars = createStars(canvas.width, canvas.height);
-        setStars(restartStars);
-      }
     }
-  }, [gameState.isPlaying, gameState.isGameOver, bird.x, bird.y, createParticles, playJumpSound, createStars, gameMode, createGame]);
+  }, [gameState.isPlaying, gameState.isGameOver, gameMode, createParticles, playJumpSound, createGame]);
 
-  // Handle keyboard and touch events
+  // Check game status function for bet mode
+  const checkGameStatus = useCallback(() => {
+    console.log('🎮 === GAME STATUS CHECK ===');
+    console.log('Game Mode:', gameMode);
+    console.log('Game ID:', gameState.gameId);
+    console.log('Contract Game ID:', contractGameId);
+    console.log('Is Playing:', gameState.isPlaying);
+    console.log('Is Game Over:', gameState.isGameOver);
+    console.log('Current Score:', gameState.score);
+    console.log('Has Won:', gameState.hasWon);
+    console.log('Can Claim Reward:', gameState.canClaimReward);
+    console.log('Has Active Game:', hasActiveGame);
+    console.log('Contract Loading:', contractLoading);
+    console.log('Contract Confirmed:', contractConfirmed);
+    console.log('Contract Error:', contractError);
+    console.log('Has Enough Allowance:', hasEnoughAllowance);
+    console.log('Bet Amount:', betAmount);
+    console.log('Transaction Hash:', hash);
+    console.log('========================');
+    
+    // Also log to terminal via console
+    console.log('🎮 Game Status - Mode:', gameMode, '| Game ID:', gameState.gameId, '| Contract ID:', contractGameId, '| Playing:', gameState.isPlaying, '| Score:', gameState.score);
+  }, [gameMode, gameState.gameId, contractGameId, gameState.isPlaying, gameState.isGameOver, gameState.score, gameState.hasWon, gameState.canClaimReward, hasActiveGame, contractLoading, contractConfirmed, contractError, hasEnoughAllowance, betAmount, hash]);
+
+  // Handle keyboard and touch events - Optimized for immediate response
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
+      // Verificar que no estemos en un input o textarea
+      if (e.target && (e.target as HTMLElement).tagName === 'INPUT' || 
+          (e.target as HTMLElement).tagName === 'TEXTAREA') {
+        return;
+      }
+      
+      // Múltiples formas de detectar espacio
+      const isSpace = e.key === ' ' || 
+                     e.code === 'Space' || 
+                     e.keyCode === 32 || 
+                     e.which === 32;
+      
+      if (isSpace) {
         e.preventDefault();
-        handleJump();
+        e.stopPropagation();
+        handleJump(); // Immediate execution
       }
     };
 
     const handleTouchStart = (e: TouchEvent) => {
       e.preventDefault();
+      console.log('🎮 Touch detected!'); // Debug
       handleJump();
     };
 
@@ -1007,17 +929,30 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
       e.preventDefault();
     };
 
-    // Keyboard events
-    window.addEventListener('keydown', handleKeyPress);
+    // Usar keydown para respuesta inmediata
+    document.addEventListener('keydown', handleKeyPress as EventListener, { capture: true });
     
     // Touch events for mobile devices
     window.addEventListener('touchstart', handleTouchStart, { passive: false });
     window.addEventListener('touchend', handleTouchEnd, { passive: false });
     
+    // Debug: Log all key events
+    const debugKeyPress = (e: KeyboardEvent) => {
+      console.log('🔍 Key event:', {
+        key: e.key,
+        code: e.code,
+        keyCode: e.keyCode,
+        target: (e.target as HTMLElement)?.tagName
+      });
+    };
+    
+    document.addEventListener('keydown', debugKeyPress as EventListener);
+    
     return () => {
-      window.removeEventListener('keydown', handleKeyPress);
+      document.removeEventListener('keydown', handleKeyPress as EventListener, { capture: true });
       window.removeEventListener('touchstart', handleTouchStart);
       window.removeEventListener('touchend', handleTouchEnd);
+      document.removeEventListener('keydown', debugKeyPress as EventListener);
     };
   }, [handleJump]);
 
@@ -1032,41 +967,9 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
     // Clear canvas
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Draw starry night sky background
-    // Create dark blue gradient background
-    const skyGradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-    skyGradient.addColorStop(0, '#0B1426'); // Very dark blue
-    skyGradient.addColorStop(0.5, '#1A1A2E'); // Dark blue
-    skyGradient.addColorStop(1, '#16213E'); // Slightly lighter dark blue
+    // Clear canvas to make it transparent and show CSS background
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     
-    ctx.fillStyle = skyGradient;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    
-    // Draw moving stars with futuristic effects (optimized)
-    ctx.save();
-    stars.forEach(star => {
-      ctx.globalAlpha = star.opacity;
-      
-      // Use simple colors instead of complex gradients for better performance
-      ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = '#00FFFF';
-      ctx.shadowBlur = star.size * 1.5;
-      
-      ctx.beginPath();
-      ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
-      ctx.fill();
-      
-      // Add twinkling effect for larger stars only
-      if (star.size > 1.5) {
-        ctx.shadowColor = '#FFFFFF';
-        ctx.shadowBlur = 2;
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-        ctx.beginPath();
-        ctx.arc(star.x, star.y, star.size * 0.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    });
-    ctx.restore();
 
     // Invisible ceiling - no visual rendering, only collision detection
 
@@ -1291,26 +1194,10 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
       
       ctx.restore();
     }
-  }, [images, backgroundOffset, obstacles, bird, imagesLoaded, powerUps, particles, activePowerUps, stars]);
+  }, [images, backgroundOffset, obstacles, bird, imagesLoaded, powerUps, particles, activePowerUps]);
 
   // Canvas dimensions are now fixed for consistent gameplay
 
-  // Initialize stars when images are loaded and canvas is ready
-  useEffect(() => {
-    if (imagesLoaded) {
-      const canvas = canvasRef.current;
-      if (canvas) {
-        // Use a small delay to ensure canvas is fully rendered
-        const timer = setTimeout(() => {
-          const initialStars = createStars(canvas.width, canvas.height);
-          // // console.log('Initializing stars with canvas dimensions:', canvas.width, 'x', canvas.height);
-          setStars(initialStars);
-        }, 100);
-        
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [imagesLoaded, createStars]);
 
   // Render on every frame
   useEffect(() => {
@@ -1326,25 +1213,70 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
   }
 
   return (
-    <div className="relative w-full h-screen bg-gradient-to-b from-gray-900 via-blue-900 to-gray-900 overflow-hidden">
-      {/* Background stars for side areas */}
-      <div className="absolute inset-0 opacity-30">
-        <div className="absolute top-10 left-4 w-1 h-1 bg-cyan-400 rounded-full animate-pulse"></div>
-        <div className="absolute top-20 right-6 w-1 h-1 bg-white rounded-full animate-pulse" style={{animationDelay: '0.5s'}}></div>
-        <div className="absolute top-32 left-8 w-1 h-1 bg-cyan-300 rounded-full animate-pulse" style={{animationDelay: '1s'}}></div>
-        <div className="absolute top-40 right-12 w-1 h-1 bg-white rounded-full animate-pulse" style={{animationDelay: '1.5s'}}></div>
-        <div className="absolute top-60 left-6 w-1 h-1 bg-cyan-400 rounded-full animate-pulse" style={{animationDelay: '2s'}}></div>
-        <div className="absolute top-80 right-8 w-1 h-1 bg-white rounded-full animate-pulse" style={{animationDelay: '2.5s'}}></div>
-        <div className="absolute top-96 left-12 w-1 h-1 bg-cyan-300 rounded-full animate-pulse" style={{animationDelay: '3s'}}></div>
-        <div className="absolute top-64 right-4 w-1 h-1 bg-white rounded-full animate-pulse" style={{animationDelay: '3.5s'}}></div>
+    <>
+      <style jsx>{`
+        @keyframes gradientShift {
+          0%, 100% { transform: translateX(0) translateY(0); }
+          25% { transform: translateX(10px) translateY(-5px); }
+          50% { transform: translateX(-5px) translateY(10px); }
+          75% { transform: translateX(5px) translateY(-10px); }
+        }
+        
+        @keyframes lightStreak {
+          0% { transform: translateX(-100%) skewY(-12deg); }
+          100% { transform: translateX(100%) skewY(-12deg); }
+        }
+        
+        @keyframes lightStreakReverse {
+          0% { transform: translateX(100%) skewY(12deg); }
+          100% { transform: translateX(-100%) skewY(12deg); }
+        }
+        
+        @keyframes gridMove {
+          0% { transform: translate(0, 0); }
+          100% { transform: translate(50px, 50px); }
+        }
+        
+        .animate-lightStreak {
+          animation: lightStreak 6s linear infinite;
+        }
+        
+        .animate-lightStreakReverse {
+          animation: lightStreakReverse 8s linear infinite;
+        }
+      `}</style>
+      <div className="relative w-full h-screen overflow-hidden">
+      {/* Futuristic Animated Background */}
+      <div className="absolute inset-0 bg-gradient-to-b from-gray-900 via-blue-900 to-purple-900">
+        {/* Animated gradient layers for depth */}
+        <div className="absolute inset-0 bg-gradient-to-r from-cyan-500/10 via-transparent to-purple-500/10 animate-pulse"></div>
+        <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-cyan-400/20" 
+             style={{
+               background: 'linear-gradient(45deg, rgba(6, 182, 212, 0.1) 0%, transparent 50%, rgba(147, 51, 234, 0.1) 100%)',
+               animation: 'gradientShift 8s ease-in-out infinite'
+             }}></div>
+        
+        {/* Moving light streaks */}
+        <div className="absolute inset-0 overflow-hidden">
+          <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-r from-transparent via-cyan-400/5 to-transparent transform -skew-y-12 animate-lightStreak"></div>
+          <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-r from-transparent via-purple-400/5 to-transparent transform skew-y-12 animate-lightStreakReverse"></div>
+        </div>
+        
+        {/* Animated grid pattern */}
+        <div className="absolute inset-0 opacity-20" 
+             style={{
+               backgroundImage: 'linear-gradient(rgba(6, 182, 212, 0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(6, 182, 212, 0.1) 1px, transparent 1px)',
+               backgroundSize: '50px 50px',
+               animation: 'gridMove 20s linear infinite'
+             }}></div>
       </div>
       
       {/* Game Canvas - Fixed dimensions for proper scaling */}
       <canvas
         ref={canvasRef}
-        width={800}
-        height={1200}
-        className="w-full h-full object-cover touch-none"
+        width={CANVAS_WIDTH}
+        height={CANVAS_HEIGHT}
+        className="w-full h-full object-cover touch-none relative z-10"
         onClick={handleJump}
         style={{
           touchAction: 'none',
@@ -1368,7 +1300,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
 
         {/* Game Over Screen */}
         {gameState.isGameOver && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black bg-opacity-50 pointer-events-auto">
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black bg-opacity-50 pointer-events-auto z-20">
             <AnimatedText animation="futuristic" variant="title" delay={200}>
               <div className="text-center mb-8">
                 <h2 className="mb-6 text-4xl font-bold text-white">GAME OVER</h2>
@@ -1447,7 +1379,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
 
         {/* Start Screen */}
         {!gameState.isPlaying && !gameState.isGameOver && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black bg-opacity-50 pointer-events-auto">
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black bg-opacity-50 pointer-events-auto z-20">
             <AnimatedText animation="futuristic" variant="title" delay={0}>
               <div className="text-center mb-8">
                 <h1 className="mb-4">
@@ -1457,12 +1389,14 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               </div>
             </AnimatedText>
             <AnimatedText animation="cyber" variant="button" delay={500}>
-              <button
-                onClick={handleJump}
-                className="px-8 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold rounded-lg transition-all duration-300 transform hover:scale-105 shadow-[0_0_20px_rgba(0,255,255,0.5)] hover:shadow-[0_0_30px_rgba(0,255,255,0.8)] border border-cyan-400"
-              >
-                PLAY
-              </button>
+              <div className="flex flex-col gap-4 items-center">
+                <button
+                  onClick={handleJump}
+                  className="px-8 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold rounded-lg transition-all duration-300 transform hover:scale-105 shadow-[0_0_20px_rgba(0,255,255,0.5)] hover:shadow-[0_0_30px_rgba(0,255,255,0.8)] border border-cyan-400"
+                >
+                  PLAY
+                </button>
+              </div>
             </AnimatedText>
           </div>
         )}
@@ -1472,14 +1406,14 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
         {gameState.isPlaying && !gameState.isGameOver && (
           <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 text-center text-sm">
             <AnimatedText animation="neon" variant="button">
-              Tap to jump
+              Press SPACE to jump
             </AnimatedText>
           </div>
         )}
 
         {/* Leaderboard Modal */}
         {showLeaderboard && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black bg-opacity-75 pointer-events-auto z-50">
+          <div className="absolute inset-0 flex items-center justify-center bg-black bg-opacity-75 pointer-events-auto z-30">
             <div className="bg-gray-900 rounded-lg p-6 max-w-md w-full mx-4 max-h-[80vh] overflow-y-auto">
               <div className="flex justify-between items-center mb-4">
                 <h3 className="text-xl font-bold text-white">Leaderboard</h3>
@@ -1514,7 +1448,8 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
         />
         
       </div>
-    </div>
+      </div>
+    </>
   );
 };
 

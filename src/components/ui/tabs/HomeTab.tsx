@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useLeaderboard } from "../../../hooks/useLeaderboard";
 import { useAccount } from "wagmi";
 import { Tab } from "../../App";
@@ -136,6 +136,39 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
     }
   };
 
+  // Function to check if game is running
+  const checkGameStatus = async () => {
+    if (!address) {
+      console.log('❌ No wallet address available');
+      return;
+    }
+
+    try {
+      console.log('🔍 Checking game status for address:', address);
+      
+      // Check if there's an active game in the contract
+      const response = await fetch(`/api/games/check-status?address=${address}`);
+      const data = await response.json();
+      
+      console.log('🎮 === GAME STATUS CHECK ===');
+      console.log('Wallet Address:', address);
+      console.log('Response Status:', response.status);
+      console.log('Response Data:', data);
+      console.log('Has Active Game:', data.hasActiveGame || false);
+      console.log('Game ID:', data.gameId || 'None');
+      console.log('Game Status:', data.status || 'None');
+      console.log('Score:', data.score || 'None');
+      console.log('========================');
+      
+      // Also log to terminal via console
+      console.log('🎮 Game Status - Address:', address, '| Active:', data.hasActiveGame || false, '| Game ID:', data.gameId || 'None', '| Status:', data.status || 'None');
+      
+    } catch (error) {
+      console.error('❌ Error checking game status:', error);
+      console.log('🎮 Game Status Check Failed - Address:', address, '| Error:', error instanceof Error ? error.message : String(error));
+    }
+  };
+
   // Show game when a mode is selected
   if (gameMode === 'practice') {
     return (
@@ -179,6 +212,7 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
             Bet Mode - Smart Contract
           </div>
         </div>
+        
         
         <ContractStatus 
           onGameCreated={(gameId) => {
@@ -287,10 +321,10 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
         <div className="text-center space-y-4">
           <div className="text-6xl">🎮</div>
           <h2 className="text-3xl font-bold text-white">
-            {practiceScore >= 51 ? '🎉 VICTORY! 🎉' : 'Game Over'}
+            {practiceScore >= 50 ? '🎉 VICTORY! 🎉' : 'Game Over'}
           </h2>
           <p className="text-gray-300 text-lg">
-            {practiceScore >= 51 ? 'Congratulations! You reached 51 points!' : 'Better luck next time!'}
+            {practiceScore >= 50 ? 'Congratulations! You reached 50 points!' : 'Better luck next time!'}
           </p>
         </div>
 

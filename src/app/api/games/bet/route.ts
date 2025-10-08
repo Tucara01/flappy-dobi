@@ -81,9 +81,7 @@ let account: ReturnType<typeof privateKeyToAccount>;
 try {
   const validPrivateKey = validateAndFormatPrivateKey(ownerPrivateKey);
   account = privateKeyToAccount(validPrivateKey);
-  // // console.log(`🔑 Owner address: ${account.address}`);
 } catch (error) {
-  // console.error('❌ Error creating account from private key:', error);
   throw new Error(`Invalid OWNER_PRIVATE_KEY: ${error}`);
 }
 
@@ -148,13 +146,11 @@ async function findGameCreationHash(gameId: number, playerAddress: string): Prom
 // Función SIMPLIFICADA para establecer resultado - usa sendTransaction directamente
 async function setGameResult(gameId: number, won: boolean) {
   try {
-    // // console.log(`🎯 Estableciendo juego ${gameId} como ${won ? 'GANADO' : 'PERDIDO'}...`);
     
     // Verificar balance
     const balance = await publicClient.getBalance({
       address: account.address,
     });
-    // // console.log(`💰 Balance: ${balance} wei`);
 
     if (balance === 0n) {
       throw new Error('❌ Balance insuficiente para gas');
@@ -167,20 +163,15 @@ async function setGameResult(gameId: number, won: boolean) {
       args: [BigInt(gameId), won],
     });
 
-    // // console.log(`📦 Datos: ${data}`);
-
-    // Enviar transacción directamente - ESTO DEBE USAR eth_sendRawTransaction
-    // // console.log('📤 Enviando transacción...');
+    // Enviar transacción directamente
     const hash = await walletClient.sendTransaction({
       to: CONTRACT_ADDRESS as `0x${string}`,
       data,
     });
 
-    // // console.log(`✅ TX enviada: ${hash}`);
     return { hash };
     
   } catch (error: any) {
-    // console.error('❌ Error en setGameResult:', error);
     
     if (error.message?.includes('insufficient funds')) {
       throw new Error('Fondos insuficientes para gas');
@@ -313,7 +304,6 @@ export async function PUT(request: NextRequest) {
     console.log('📋 Body:', { gameId, score, result, playerAddress, contractHash });
 
     if (!gameId) {
-      // console.error('❌ Missing gameId');
       return NextResponse.json(
         { error: 'gameId is required' },
         { status: 400 }
@@ -374,7 +364,6 @@ export async function PUT(request: NextRequest) {
             console.error(`❌ Error actualizando contrato ${gameId}:`, error.message);
           });
       } else {
-        // // console.log(`⚠️ Sin playerAddress, saltando contrato`);
       }
     }
 
@@ -388,7 +377,46 @@ export async function PUT(request: NextRequest) {
     });
 
   } catch (error) {
-    // console.error('❌ Error updating game:', error);
+    return NextResponse.json(
+      { error: 'Internal server error' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/games/bet - Limpiar juego activo de un jugador
+ */
+export async function DELETE(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { playerAddress } = body;
+
+    if (!playerAddress) {
+      return NextResponse.json(
+        { error: 'Player address is required' },
+        { status: 400 }
+      );
+    }
+
+    // Buscar y eliminar el juego activo del jugador
+    let gameRemoved = false;
+    for (const [gameId, game] of betGames.entries()) {
+      if (game.playerAddress === playerAddress) {
+        betGames.delete(gameId);
+        gameRemoved = true;
+        break;
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: gameRemoved ? 'Active game cleared' : 'No active game found',
+      gameRemoved
+    });
+
+  } catch (error) {
+    console.error('Error clearing active game:', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

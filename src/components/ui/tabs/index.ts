@@ -1,2 +1,4 @@
 export { HomeTab } from './HomeTab';
-export { WalletTab } from './WalletTab'; 
+export { BuyDobiTab } from './BuyDobiTab';
+export { WalletTab } from './WalletTab';
+export { RecentGamesTab } from './RecentGamesTab'; 
