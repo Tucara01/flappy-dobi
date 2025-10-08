@@ -1,5 +1,5 @@
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useAccount, useWriteContract, useWaitForTransactionReceipt, useReadContract } from 'wagmi';
 import { parseUnits, createPublicClient, http } from 'viem';
 import { base } from 'viem/chains';
@@ -299,6 +299,9 @@ export function useFlappyDobiContract() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contractGameId, setContractGameId] = useState<number | null>(null);
+  
+  // Ref para almacenar temporalmente el hash hasta que tengamos el gameId
+  const pendingHashRef = useRef<string | null>(null);
 
   // Crear cliente público para leer del contrato
   const publicClient = createPublicClient({
@@ -314,6 +317,14 @@ export function useFlappyDobiContract() {
     hash,
   });
 
+  // Guardar hash cuando se confirma la transacción
+  useEffect(() => {
+    if (isConfirmed && hash) {
+      console.log('✅ Transaction confirmed, saving hash to pendingHashRef:', hash);
+      pendingHashRef.current = hash as string;
+    }
+  }, [isConfirmed, hash]);
+
   // Hook para leer el juego activo del jugador
   const { data: activeGameId } = useReadContract({
     address: CONTRACT_ADDRESS as `0x${string}`,
@@ -328,9 +339,20 @@ export function useFlappyDobiContract() {
       const gameId = Number(activeGameId);
       setContractGameId(gameId);
       
-      // Notificar al backend sobre el nuevo juego de bet mode
-      if (address && hash) {
-        registerGameWithBackend(gameId, hash as string);
+      // Obtener el hash (de pendingHashRef o del hash actual)
+      const transactionHash = pendingHashRef.current || hash;
+      
+      if (transactionHash) {
+        // Guardar el hash en localStorage para uso futuro
+        localStorage.setItem(`gameHash_${gameId}`, transactionHash as string);
+        console.log('💾 Hash saved to localStorage:', { gameId, hash: transactionHash });
+        
+        // Notificar al backend sobre el nuevo juego de bet mode
+        if (address) {
+          registerGameWithBackend(gameId, transactionHash as string);
+        }
+      } else {
+        console.error('❌ No hash available for gameId:', gameId);
       }
     }
   }, [isConfirmed, activeGameId, address, hash]);
@@ -346,6 +368,8 @@ export function useFlappyDobiContract() {
         status: 'active'
       };
       
+      console.log('📤 Registering game with backend:', registrationPayload);
+      
       const response = await fetch('/api/games/bet', {
         method: 'POST',
         headers: {
@@ -354,11 +378,20 @@ export function useFlappyDobiContract() {
         body: JSON.stringify(registrationPayload)
       });
       
+      console.log('📥 Backend registration response:', {
+        status: response.status,
+        ok: response.ok
+      });
+      
       if (response.ok) {
         const responseData = await response.json();
+        console.log('✅ Game registered successfully:', responseData);
+      } else {
+        const errorText = await response.text();
+        console.error('❌ Registration failed:', errorText);
       }
     } catch (error) {
-      // Silently handle errors
+      console.error('❌ Error registering game:', error);
     }
   };
 
@@ -371,28 +404,105 @@ export function useFlappyDobiContract() {
     }
   }, [isConfirmed, activeGameId, address, hash, contractGameId]);
 
+  // Función para limpiar el hash cuando el juego termina
+  const cleanupGameHash = useCallback((gameId: number) => {
+    if (gameId && gameId > 0) {
+      localStorage.removeItem(`gameHash_${gameId}`);
+      console.log('🧹 Hash cleaned up for gameId:', gameId);
+    }
+  }, []);
+
+  // Función para buscar el hash del juego en el blockchain
+  const findGameCreationHash = useCallback(async (gameId: number): Promise<string | null> => {
+    if (!gameId || gameId <= 0) return null;
+    
+    try {
+      console.log('🔍 Searching for game creation hash on blockchain for gameId:', gameId);
+      
+      // Buscar eventos GameCreated en el contrato
+      const logs = await publicClient.getLogs({
+        address: CONTRACT_ADDRESS as `0x${string}`,
+        event: {
+          anonymous: false,
+          inputs: [
+            { indexed: true, name: 'gameId', type: 'uint256' },
+            { indexed: true, name: 'player', type: 'address' }
+          ],
+          name: 'GameCreated',
+          type: 'event'
+        },
+        fromBlock: 'earliest',
+        toBlock: 'latest'
+      });
+      
+      // Buscar el evento que corresponde a nuestro gameId
+      for (const log of logs) {
+        if (log.args.gameId === BigInt(gameId)) {
+          console.log('✅ Found game creation event:', log.transactionHash);
+          return log.transactionHash;
+        }
+      }
+      
+      console.log('❌ No GameCreated event found for gameId:', gameId);
+      return null;
+    } catch (error) {
+      console.error('❌ Error searching for game creation hash:', error);
+      return null;
+    }
+  }, [publicClient]);
+
   // Función de fallback para registrar el juego si no se ha registrado
   const ensureGameRegistered = useCallback(async (gameId: number) => {
     if (!gameId || gameId <= 0) return;
     
+    console.log('🔍 ensureGameRegistered called for gameId:', gameId);
+    console.log('📊 Current state:', { address, hash, contractGameId });
+    
     try {
-      // Verificar si el juego ya está registrado en el backend
-      const response = await fetch(`/api/games/bet?gameId=${gameId}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.game) {
-          return;
+      let transactionHash: string | null = null;
+      
+      // Prioridad 1: Usar hash actual si está disponible
+      if (address && hash) {
+        console.log('📝 Using current hash for registration...');
+        transactionHash = hash as string;
+      } else {
+        console.log('⚠️ No current hash available');
+        
+        // Prioridad 2: Buscar en localStorage
+        const storedHash = localStorage.getItem(`gameHash_${gameId}`);
+        if (storedHash) {
+          console.log('✅ Found hash in localStorage:', storedHash);
+          transactionHash = storedHash;
+        } else {
+          console.log('🔍 No hash in localStorage, searching blockchain...');
+          
+          // Prioridad 3: Buscar en el blockchain
+          const blockchainHash = await findGameCreationHash(gameId);
+          if (blockchainHash) {
+            console.log('✅ Found hash on blockchain:', blockchainHash);
+            // Guardar en localStorage para futuras referencias
+            localStorage.setItem(`gameHash_${gameId}`, blockchainHash);
+            transactionHash = blockchainHash;
+          } else {
+            console.log('❌ No hash found anywhere for gameId:', gameId);
+            // Generar un hash derivado como último recurso
+            const derivedHash = `existing-game-no-hash-${gameId}-${Date.now()}`;
+            console.log('🔧 Using derived hash as fallback:', derivedHash);
+            transactionHash = derivedHash;
+          }
         }
       }
       
-      // Si no está registrado, registrarlo
-      if (address && hash) {
-        await registerGameWithBackend(gameId, hash as string);
+      // Registrar el juego con el hash encontrado
+      if (transactionHash && address) {
+        await registerGameWithBackend(gameId, transactionHash);
+      } else {
+        console.error('❌ Cannot register game - missing hash or address');
       }
     } catch (error) {
-      // Silently handle errors
+      console.error('❌ Error in ensureGameRegistered:', error);
     }
-  }, [address, hash, registerGameWithBackend]);
+  }, [address, hash, registerGameWithBackend, findGameCreationHash]);
 
   // Hook para leer el estado del juego
   const { data: gameData } = useReadContract({
@@ -580,6 +690,8 @@ export function useFlappyDobiContract() {
     claimWinnings,
     setGameResult,
     ensureGameRegistered,
+    cleanupGameHash,
+    findGameCreationHash,
     
     // Estado del juego
     hasActiveGame,

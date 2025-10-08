@@ -43,17 +43,28 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
 
   // Handle game results
   const handleGameLost = (score: number, gameMode: string) => {
+    console.log('🔴 handleGameLost called in HomeTab.tsx:', {
+      score,
+      gameMode,
+      address,
+      currentGameMode: gameMode
+    });
+    
     if (address) {
       updatePlayerStats(address, score, false);
       setGameStats(getPlayerStats(address));
+      console.log('📊 Player stats updated for address:', address);
     }
     
     // Solo ir a la pestaña de contrato si es bet mode
     if (gameMode === 'bet') {
+      console.log('🎮 Bet mode detected - setting game result to lost');
       setGameResult('lost');
       setGameMode('bet'); // Volver a la pestaña de contrato para mostrar resultado
+      console.log('🔄 Game mode changed to bet (contract view)');
     } else {
       // Para practice mode, mostrar pantalla de game over
+      console.log('🎯 Practice mode detected - showing game over screen');
       setPracticeScore(score);
       setGameMode('practice-game-over');
     }
@@ -167,9 +178,21 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
             setGameMode('bet-game');
           }}
           onClaimSuccess={() => {
-            // // console.log('Winnings claimed successfully');
+            console.log('🎉 onClaimSuccess called in HomeTab.tsx');
+            console.log('📊 Game state before reset:', {
+              gameMode,
+              gameResult,
+              practiceScore
+            });
+            
             // Volver al home después de reclamar
             setGameMode('home');
+            console.log('🏠 Game mode set to home');
+          }}
+          onEnterGame={() => {
+            // // console.log('Entering existing game');
+            // Entrar al juego existente
+            setGameMode('bet-game');
           }}
           gameResult={gameResult}
         />

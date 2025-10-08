@@ -228,11 +228,11 @@ export async function GET(request: NextRequest) {
  */
 export async function PUT(request: NextRequest) {
   try {
-    // // console.log('🔔 PUT /api/games/bet - Update request');
+    console.log('🔔 PUT /api/games/bet - Update request');
     const body = await request.json();
     const { gameId, score, result, playerAddress, contractHash } = body;
 
-    // // console.log('📋 Body:', { gameId, score, result, playerAddress, contractHash });
+    console.log('📋 Body:', { gameId, score, result, playerAddress, contractHash });
 
     if (!gameId) {
       // console.error('❌ Missing gameId');
@@ -293,14 +293,14 @@ export async function PUT(request: NextRequest) {
     // Actualizar contrato si hay resultado final
     if (finalResult === 'won' || finalResult === 'lost') {
       if (game.playerAddress && game.playerAddress !== 'unknown') {
-        // // console.log(`🔔 Actualizando contrato: Game ${gameId} ${finalResult}`);
+        console.log(`🔔 Actualizando contrato: Game ${gameId} ${finalResult}`);
         
         const won = finalResult === 'won';
         
         // Ejecutar en background para no bloquear la respuesta
         setGameResult(parseInt(gameId), won)
           .then((result) => {
-            // // console.log(`✅ Contrato actualizado: ${result.hash}`);
+            console.log(`✅ Contrato actualizado: ${result.hash}`);
           })
           .catch((error) => {
             // console.error(`❌ Error actualizando contrato ${gameId}:`, error.message);

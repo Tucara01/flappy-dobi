@@ -73,6 +73,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameLoopRef = useRef<number | undefined>(undefined);
   const lastTimeRef = useRef<number>(0);
+  const contractHashRef = useRef<string | null>(null);
   
   // Sound effects
   const { playJumpSound, playScoreSound, playCollisionSound, playPowerUpSound, playGameOverSound } = useSound();
@@ -96,11 +97,20 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
     hash,
     ensureGameRegistered
   } = useFlappyDobiContract();
-  
-  // Ref para mantener el hash de la transacción
-  const contractHashRef = useRef<string | undefined>(hash);
-  
-  // Actualizar la referencia cuando el hash cambie
+
+  // Actualizar contractHashRef cuando se obtenga el contractGameId
+  useEffect(() => {
+    if (contractGameId && contractGameId > 0) {
+      // Buscar el hash en localStorage para este gameId
+      const storedHash = localStorage.getItem(`gameHash_${contractGameId}`);
+      if (storedHash) {
+        contractHashRef.current = storedHash;
+        console.log('🔗 Contract hash updated for gameId:', contractGameId, 'hash:', storedHash);
+      } else {
+        console.log('⚠️ No hash found in localStorage for gameId:', contractGameId);
+      }
+    }
+  }, [contractGameId]);
   useEffect(() => {
     if (hash) {
       contractHashRef.current = hash;
@@ -574,14 +584,14 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
           }
           
           // Notificar al backend si es un juego de bet mode
-          if (gameMode === 'bet' && contractGameId && prev.gameId) {
-            // console.log('🔴 COLLISION - Notifying backend of bet game loss:', {
-            //   gameId: contractGameId,
-            //   score: prev.score,
-            //   result: 'lost',
-            //   gameMode: gameMode,
-            //   timestamp: new Date().toISOString()
-            // });
+          if (gameMode === 'bet' && contractGameId) {
+            console.log('🔴 COLLISION - Notifying backend of bet game loss:', {
+              gameId: contractGameId,
+              score: prev.score,
+              result: 'lost',
+              gameMode: gameMode,
+              timestamp: new Date().toISOString()
+            });
             
             const requestBody = { 
               gameId: contractGameId, 
@@ -591,11 +601,11 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               // El backend determinará automáticamente si es 'won' o 'lost' basado en el score
             };
             
-            // // console.log('📤 Sending PUT request to /api/games/bet with body:', requestBody);
-            // // console.log('🎮 Game ID being sent to backend:', contractGameId);
+            console.log('📤 Sending PUT request to /api/games/bet with body:', requestBody);
+            console.log('🎮 Game ID being sent to backend:', contractGameId);
             
             if (!contractGameId || contractGameId <= 0) {
-              // console.error('❌ Invalid game ID for bet mode:', contractGameId);
+              console.error('❌ Invalid game ID for bet mode:', contractGameId);
               return newState;
             }
             
@@ -604,26 +614,26 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(requestBody)
             }).then(response => {
-              // // console.log('📥 Response received:', {
-                //   status: response.status,
-              //   statusText: response.statusText,
-              //   ok: response.ok
-              // });
+              console.log('📥 Response received:', {
+                status: response.status,
+                statusText: response.statusText,
+                ok: response.ok
+              });
               
               if (response.ok) {
-                // // console.log('✅ Bet game loss notification sent successfully');
+                console.log('✅ Bet game loss notification sent successfully');
                 return response.json();
               } else {
-                // console.error('❌ Failed to notify bet game loss:', response.status);
+                console.error('❌ Failed to notify bet game loss:', response.status);
                 return response.text().then(text => {
-                  // console.error('❌ Error response body:', text);
+                  console.error('❌ Error response body:', text);
                   throw new Error(`HTTP ${response.status}: ${text}`);
                 });
               }
             }).then(data => {
-              // // console.log('📋 Response data:', data);
+              console.log('📋 Response data:', data);
             }).catch(error => {
-              // console.error('❌ Error notifying bet game loss:', error);
+              console.error('❌ Error notifying bet game loss:', error);
             });
           }
           
@@ -821,14 +831,14 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
           }
           
           // Notificar al backend si es un juego de bet mode
-          if (gameMode === 'bet' && contractGameId && prev.gameId) {
-            // console.log('🔴 COLLISION - Notifying backend of bet game loss:', {
-            //   gameId: contractGameId,
-            //   score: prev.score,
-            //   result: 'lost',
-            //   gameMode: gameMode,
-            //   timestamp: new Date().toISOString()
-            // });
+          if (gameMode === 'bet' && contractGameId) {
+            console.log('🔴 COLLISION - Notifying backend of bet game loss:', {
+              gameId: contractGameId,
+              score: prev.score,
+              result: 'lost',
+              gameMode: gameMode,
+              timestamp: new Date().toISOString()
+            });
             
             const requestBody = { 
               gameId: contractGameId, 
@@ -838,11 +848,11 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               // El backend determinará automáticamente si es 'won' o 'lost' basado en el score
             };
             
-            // // console.log('📤 Sending PUT request to /api/games/bet with body:', requestBody);
-            // // console.log('🎮 Game ID being sent to backend:', contractGameId);
+            console.log('📤 Sending PUT request to /api/games/bet with body:', requestBody);
+            console.log('🎮 Game ID being sent to backend:', contractGameId);
             
             if (!contractGameId || contractGameId <= 0) {
-              // console.error('❌ Invalid game ID for bet mode:', contractGameId);
+              console.error('❌ Invalid game ID for bet mode:', contractGameId);
               return newState;
             }
             
@@ -858,19 +868,19 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               // });
               
               if (response.ok) {
-                // // console.log('✅ Bet game loss notification sent successfully');
+                console.log('✅ Bet game loss notification sent successfully');
                 return response.json();
               } else {
-                // console.error('❌ Failed to notify bet game loss:', response.status);
+                console.error('❌ Failed to notify bet game loss:', response.status);
                 return response.text().then(text => {
-                  // console.error('❌ Error response body:', text);
+                  console.error('❌ Error response body:', text);
                   throw new Error(`HTTP ${response.status}: ${text}`);
                 });
               }
             }).then(data => {
-              // // console.log('📋 Response data:', data);
+              console.log('📋 Response data:', data);
             }).catch(error => {
-              // console.error('❌ Error notifying bet game loss:', error);
+              console.error('❌ Error notifying bet game loss:', error);
             });
           }
           
