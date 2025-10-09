@@ -1,18 +1,20 @@
 {
-  "frame": {
-    "name": "Flappy Dobi",
-    "version": "1",
-    "iconUrl": "https://b30e446a1d1c.ngrok-free.app/icon.png",
-    "homeUrl": "https://b30e446a1d1c.ngrok-free.app",
-    "imageUrl": "https://b30e446a1d1c.ngrok-free.app/image.png",
-    "buttonTitle": "fly with Dobi!",
-    "splashImageUrl": "https://b30e446a1d1c.ngrok-free.app/splash.png",
-    "splashBackgroundColor": "#0D474B",
-    "webhookUrl": "https://b30e446a1d1c.ngrok-free.app/api/webhook",
-    "subtitle": "The first game in the DOBI ecosystem on Farcaster.",
-    "description": "Flappy Dobi is a fast, addictive arcade starring DOBI, the on-chain AI agent. Tap to keep Dobi aloft, dodge obstacles, rack up points, and climb the global leaderboard. Easy to pick up, hard to master",
-    "primaryCategory": "games",
-    "tagline": "Tap. Dodge. Dominate.",
-    "ogDescription": "Fly Fast with Flappy Dobi (Onchain Arcade)"
-  }
+  "version": "1.0.0",
+  "name": "Flappy DOBI",
+  "description": "Help DOBI fly through space avoiding obstacles in this onchain AI gaming experience. Play practice mode or bet with DOBI tokens to win rewards!",
+  "icon": "https://b30e446a1d1c.ngrok-free.app/icon.png",
+  "splash": "https://b30e446a1d1c.ngrok-free.app/splash.png",
+  "splashBackgroundColor": "#0D474B",
+  "primaryCategory": "games",
+  "tags": ["DOBI", "OnchainAI", "CryptoGaming", "AIgaming", "GameFi", "OnchainGames", "Virtuals", "DePIN", "RWA", "Arcade"],
+  "buttonText": "fly with Dobi!",
+  "webhookUrl": "https://b30e446a1d1c.ngrok-free.app/api/webhook",
+  "useWallet": true,
+  "analyticsEnabled": true,
+  "requiredChains": [],
+  "returnUrl": null,
+  "accountAssociation": null,
+  "subtitle": "The first game in the DOBI ecosystem on Farcaster.",
+  "tagline": "Tap. Dodge. Dominate.",
+  "ogDescription": "Fly Fast with Flappy Dobi (Onchain Arcade)"
 }
