@@ -16,7 +16,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "cleanup": "node scripts/cleanup.js"
+    "cleanup": "node scripts/cleanup.js",
+    "update-urls": "node scripts/update-urls.js"
   },
   "overrides": {
     "backslash": "0.2.0",
