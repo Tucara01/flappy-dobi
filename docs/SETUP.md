@@ -19,8 +19,9 @@ OWNER_PRIVATE_KEY=your_owner_private_key_here
 
 # Game Configuration
 BET_AMOUNT=1000000000000000000
-WIN_THRESHOLD=50
 ```
+
+**Note**: Win threshold is hardcoded to 50 points in the code (synced with smart contract).
 
 ## Smart Contract Integration
 

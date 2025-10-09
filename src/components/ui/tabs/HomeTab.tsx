@@ -42,10 +42,11 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
   const [practiceScore, setPracticeScore] = useState<number>(0);
 
   // Handle game results
-  const handleGameLost = (score: number, gameMode: string) => {
+  const handleGameLost = (score: number, gameMode: string, gameId?: number) => {
     console.log('🔴 handleGameLost called in HomeTab.tsx:', {
       score,
       gameMode,
+      gameId,
       address,
       currentGameMode: gameMode
     });
@@ -56,8 +57,8 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
       updatePlayerStats(address, score, false);
       setGameStats(getPlayerStats(address));
       
-      // Add to game history
-      addGameToHistory(address, gameMode as 'practice' | 'bet', score, false);
+      // Add to game history (with gameId for bet mode)
+      addGameToHistory(address, gameMode as 'practice' | 'bet', score, false, gameId);
       
       console.log('📊 Player stats updated for address:', address);
     }
@@ -76,15 +77,15 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
     }
   };
 
-  const handleGameWon = (score: number, gameMode: string) => {
+  const handleGameWon = (score: number, gameMode: string, gameId?: number) => {
     // Actualizar estadísticas locales para ambos modos (practice y bet)
     // El contador de "Total Games" debe incrementarse en ambos casos
     if (address) {
       updatePlayerStats(address, score, true);
       setGameStats(getPlayerStats(address));
       
-      // Add to game history
-      addGameToHistory(address, gameMode as 'practice' | 'bet', score, true);
+      // Add to game history (with gameId for bet mode)
+      addGameToHistory(address, gameMode as 'practice' | 'bet', score, true, gameId);
     }
     
     // Solo ir a la pestaña de contrato si es bet mode
@@ -158,8 +159,8 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
           gameMode={gameMode} 
           onBackToHome={() => setGameMode('home')} 
           playerAddress={address}
-          onGameLost={(score) => handleGameLost(score, gameMode)}
-          onGameWon={(score) => handleGameWon(score, gameMode)}
+          onGameLost={(score, gameId) => handleGameLost(score, gameMode, gameId)}
+          onGameWon={(score, gameId) => handleGameWon(score, gameMode, gameId)}
         />
       </div>
     );
@@ -231,8 +232,8 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
           gameMode="bet" 
           onBackToHome={() => setGameMode('bet')} 
           playerAddress={address}
-          onGameLost={(score) => handleGameLost(score, 'bet')}
-          onGameWon={(score) => handleGameWon(score, 'bet')}
+          onGameLost={(score, gameId) => handleGameLost(score, 'bet', gameId)}
+          onGameWon={(score, gameId) => handleGameWon(score, 'bet', gameId)}
         />
       </div>
     );

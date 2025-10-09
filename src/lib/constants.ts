@@ -135,10 +135,11 @@ export const RETURN_URL: string | undefined = undefined;
 
 // --- Game Configuration ---
 /**
- * The minimum score required to win a bet game.
- * Must be synchronized with the smart contract and backend.
+ * DEPRECATED: DO NOT USE - Win threshold is now hardcoded as 50 in all files
+ * The minimum score required to win a bet game is 50 points (hardcoded, synced with smart contract).
+ * This constant is kept for reference only but should not be imported or used.
  */
-export const WIN_THRESHOLD: number = 50
+export const WIN_THRESHOLD: number = 50 // DEPRECATED - Use hardcoded value 50 instead
 
 // PLEASE DO NOT UPDATE THIS
 export const SIGNED_KEY_REQUEST_VALIDATOR_EIP_712_DOMAIN = {

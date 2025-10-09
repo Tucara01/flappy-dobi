@@ -1,11 +1,129 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useAccount } from "wagmi";
+import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { getPlayerStats, getPlayerGameHistory, GameHistory } from "../../../lib/simpleStats";
+import { base } from "viem/chains";
+
+// Contract configuration
+const CONTRACT_ADDRESS = "0x081bee6c172B4E25A225e29810686343787cED1F";
+
+const CONTRACT_ABI = [
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "gameId",
+        "type": "uint256"
+      }
+    ],
+    "name": "games",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "player",
+        "type": "address"
+      },
+      {
+        "internalType": "uint8",
+        "name": "status",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "gameId",
+        "type": "uint256"
+      }
+    ],
+    "name": "claimWinnings",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  }
+] as const;
 
 interface HistoryTabProps {
   setActiveTab: (tab: any) => void;
+}
+
+// Component for claim button that checks game status
+function ClaimButton({ gameId }: { gameId: number }) {
+  const { address } = useAccount();
+  const [isClaiming, setIsClaiming] = useState(false);
+
+  // Read game status from contract
+  const { data: gameData, refetch } = useReadContract({
+    address: CONTRACT_ADDRESS as `0x${string}`,
+    abi: CONTRACT_ABI,
+    functionName: 'games',
+    args: [BigInt(gameId)],
+    chainId: base.id,
+  });
+
+  // Write contract hook for claiming
+  const { data: hash, writeContract, isPending } = useWriteContract();
+
+  // Wait for transaction
+  const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({
+    hash,
+  });
+
+  useEffect(() => {
+    if (isSuccess) {
+      refetch();
+      setIsClaiming(false);
+    }
+  }, [isSuccess, refetch]);
+
+  const handleClaim = async () => {
+    try {
+      setIsClaiming(true);
+      writeContract({
+        address: CONTRACT_ADDRESS as `0x${string}`,
+        abi: CONTRACT_ABI,
+        functionName: 'claimWinnings',
+        args: [BigInt(gameId)],
+        chainId: base.id,
+      });
+    } catch (error) {
+      console.error('Error claiming winnings:', error);
+      setIsClaiming(false);
+    }
+  };
+
+  // Check if game is in "Won" state (status = 1) and belongs to current user
+  if (!gameData) return null;
+  
+  const [player, status] = gameData;
+  const isWonAndUnclaimed = status === 1 && player.toLowerCase() === address?.toLowerCase();
+
+  if (!isWonAndUnclaimed) return null;
+
+  return (
+    <button
+      onClick={handleClaim}
+      disabled={isPending || isConfirming || isClaiming}
+      className="mt-2 w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 disabled:from-gray-500 disabled:to-gray-600 text-white font-bold py-2 px-4 rounded-lg transition-all duration-300 transform hover:scale-105 disabled:transform-none text-sm shadow-lg"
+    >
+      {isPending || isConfirming || isClaiming ? (
+        <div className="flex items-center justify-center space-x-2">
+          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+          <span>{isConfirming ? 'Claiming...' : 'Confirm in wallet'}</span>
+        </div>
+      ) : (
+        <div className="flex items-center justify-center space-x-2">
+          <span>🏆</span>
+          <span>Claim Prize</span>
+        </div>
+      )}
+    </button>
+  );
 }
 
 /**
@@ -158,43 +276,50 @@ export function HistoryTab({ setActiveTab }: HistoryTabProps) {
               key={game.id}
               className={`bg-gradient-to-r ${getModeColor(game.mode)} rounded-xl p-4 shadow-lg`}
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <div className="text-2xl">
-                    {getModeIcon(game.mode)}
-                  </div>
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <span className="text-white font-semibold capitalize">
-                        {game.mode} Mode
-                      </span>
-                      {game.gameId && (
-                        <span className="text-xs bg-white bg-opacity-20 px-2 py-1 rounded-full text-white">
-                          #{game.gameId}
-                        </span>
-                      )}
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-3">
+                    <div className="text-2xl">
+                      {getModeIcon(game.mode)}
                     </div>
-                    <div className="text-sm text-white text-opacity-80">
-                      {formatTimestamp(game.timestamp)}
+                    <div>
+                      <div className="flex items-center space-x-2">
+                        <span className="text-white font-semibold capitalize">
+                          {game.mode} Mode
+                        </span>
+                        {game.gameId && (
+                          <span className="text-xs bg-white bg-opacity-20 px-2 py-1 rounded-full text-white">
+                            #{game.gameId}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-sm text-white text-opacity-80">
+                        {formatTimestamp(game.timestamp)}
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <div className="text-right">
+                    <div className="flex items-center space-x-2">
+                      <span className="text-2xl">
+                        {getResultIcon(game.won)}
+                      </span>
+                      <div>
+                        <div className={`text-2xl font-bold ${getResultColor(game.won)}`}>
+                          {game.score}
+                        </div>
+                        <div className="text-xs text-white text-opacity-80">
+                          {game.won ? 'Won' : 'Lost'}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
                 
-                <div className="text-right">
-                  <div className="flex items-center space-x-2">
-                    <span className="text-2xl">
-                      {getResultIcon(game.won)}
-                    </span>
-                    <div>
-                      <div className={`text-2xl font-bold ${getResultColor(game.won)}`}>
-                        {game.score}
-                      </div>
-                      <div className="text-xs text-white text-opacity-80">
-                        {game.won ? 'Won' : 'Lost'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                {/* Show claim button for won bet games with gameId */}
+                {game.mode === 'bet' && game.won && game.gameId && (
+                  <ClaimButton gameId={game.gameId} />
+                )}
               </div>
             </div>
           ))}

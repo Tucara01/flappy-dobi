@@ -9,7 +9,6 @@ import { useSound } from '../hooks/useSound';
 import { useLeaderboard } from '../hooks/useLeaderboard';
 import { gameAPI, initializeGameSession, isSessionActive, refreshSessionIfNeeded } from '../lib/gameClient';
 import { useFlappyDobiContract } from '../hooks/useFlappyDobiContract';
-import { WIN_THRESHOLD } from '../lib/constants';
 
 interface GameState {
   isPlaying: boolean;
@@ -66,8 +65,8 @@ interface FlappyBirdGameProps {
   gameMode?: 'practice' | 'bet';
   onBackToHome?: () => void;
   playerAddress?: string;
-  onGameLost?: (score: number) => void;
-  onGameWon?: (score: number) => void;
+  onGameLost?: (score: number, gameId?: number) => void;
+  onGameWon?: (score: number, gameId?: number) => void;
 }
 
 const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBackToHome, playerAddress, onGameLost, onGameWon }) => {
@@ -648,7 +647,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
         // Notify parent component that game was lost (only once)
         if (onGameLost && !gameOverNotifiedRef.current) {
           gameOverNotifiedRef.current = true;
-          onGameLost(gameState.score);
+          onGameLost(gameState.score, gameMode === 'bet' && contractGameId ? contractGameId : undefined);
         }
         
         return { ...prevBird, y: 400 - BIRD_SIZE, velocity: 0 };
@@ -699,8 +698,8 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               // Removed celebration splash effect
             }
 
-            // Check if player reached WIN_THRESHOLD points (victory condition)
-            if (newScore >= WIN_THRESHOLD && !prev.hasWon) {
+            // Check if player reached 50 points (victory condition)
+            if (newScore >= 50 && !prev.hasWon) {
               // Player won! Mark game as won and stop the game
               setGameState(prevState => ({
                 ...prevState,
@@ -762,7 +761,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
               
               // Notify parent component that game was won
               if (onGameWon) {
-                onGameWon(newScore);
+                onGameWon(newScore, gameMode === 'bet' && contractGameId ? contractGameId : undefined);
               }
               
               // Stop the game loop
@@ -896,7 +895,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
         // Notify parent component that game was lost (only once)
         if (onGameLost && !gameOverNotifiedRef.current) {
           gameOverNotifiedRef.current = true;
-          onGameLost(gameState.score);
+          onGameLost(gameState.score, gameMode === 'bet' && contractGameId ? contractGameId : undefined);
         }
       }
     });
@@ -1398,7 +1397,7 @@ const FlappyBirdGame: React.FC<FlappyBirdGameProps> = ({ gameMode = 'bet', onBac
                     ) : (
                       <div className="text-center mb-6">
                         <p className="text-red-400 text-2xl font-bold mb-3">💸 You Lost! Score: {gameState.score}</p>
-                        <p className="text-red-300 text-lg font-medium">You needed {WIN_THRESHOLD}+ points to win. Tokens have been forfeited.</p>
+                        <p className="text-red-300 text-lg font-medium">You needed 50+ points to win. Tokens have been forfeited.</p>
                       </div>
                     )}
                     <button
