@@ -11,6 +11,15 @@ import {
 } from "~/lib/kv";
 import { sendMiniAppNotification } from "~/lib/notifs";
 
+// Handle GET requests (health check)
+export async function GET() {
+  return Response.json({ 
+    success: true, 
+    message: "Webhook endpoint is active",
+    timestamp: new Date().toISOString()
+  });
+}
+
 export async function POST(request: NextRequest) {
   // If Neynar is enabled, we don't need to handle webhooks here
   // as they will be handled by Neynar's webhook endpoint

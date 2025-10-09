@@ -1,0 +1,17 @@
+{
+  "version": "1.0.0",
+  "name": "Flappy DOBI",
+  "description": "Help DOBI fly through space avoiding obstacles in this onchain AI gaming experience. Play practice mode or bet with DOBI tokens to win rewards!",
+  "icon": "https://28c3031c587c.ngrok-free.app/icon.png",
+  "splash": "https://28c3031c587c.ngrok-free.app/splash.png",
+  "splashBackgroundColor": "#f7f7f7",
+  "primaryCategory": "games",
+  "tags": ["DOBI", "OnchainAI", "CryptoGaming", "AIgaming", "GameFi", "OnchainGames", "Virtuals", "DePIN", "RWA", "Arcade"],
+  "buttonText": "Play",
+  "webhookUrl": "https://28c3031c587c.ngrok-free.app/api/webhook",
+  "useWallet": true,
+  "analyticsEnabled": true,
+  "requiredChains": [],
+  "returnUrl": null,
+  "accountAssociation": null
+}
