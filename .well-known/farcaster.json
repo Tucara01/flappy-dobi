@@ -7,19 +7,19 @@
   "frame": {
     "version": "1",
     "name": "Flappy Dobi",
-    "iconUrl": "https://flappy.dobi.guru//icon.png",
+    "iconUrl": "https://flappy.dobi.guru/icon.png",
     "homeUrl": "https://flappy.dobi.guru/",
-    "imageUrl": "https://flappy.dobi.guru//image.png",
+    "imageUrl": "https://flappy.dobi.guru/image.png",
     "buttonTitle": "fly with Dobi!",
-    "splashImageUrl": "https://flappy.dobi.guru//splash.png",
+    "splashImageUrl": "https://flappy.dobi.guru/splash.png",
     "splashBackgroundColor": "#0D474B",
-    "webhookUrl": "https://flappy.dobi.guru//api/webhook",
+    "webhookUrl": "https://flappy.dobi.guru/api/webhook",
     "subtitle": "First DOBI game on Farcaster",
     "description": "Fast arcade starring DOBI the onchain AI agent. Tap to keep Dobi aloft dodge obstacles rack up points and climb the leaderboard. Easy to pick up hard to master.",
     "primaryCategory": "games",
     "tagline": "Tap. Dodge. Dominate.",
     "ogTitle": "Fly Fast with Flappy Dobi",
-    "ogImageUrl": "https://flappy.dobi.guru//icon.png",
+    "ogImageUrl": "https://flappy.dobi.guru/icon.png",
     "ogDescription": "Tap to keep Dobi flying, dodge every gap. Born onchain, built for quick sessions."
   }
 }
