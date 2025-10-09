@@ -11,7 +11,17 @@ export interface PlayerStats {
   lastUpdated: number;
 }
 
+export interface GameHistory {
+  id: string;
+  mode: 'practice' | 'bet';
+  score: number;
+  won: boolean;
+  timestamp: number;
+  gameId?: number; // For bet mode games
+}
+
 const STORAGE_KEY = 'flappy-dobi-stats';
+const HISTORY_STORAGE_KEY = 'flappy-dobi-history';
 
 /**
  * Obtiene las estadísticas del jugador desde localStorage
@@ -109,4 +119,82 @@ export function getAllPlayerStats(): { [playerAddress: string]: PlayerStats } {
   }
   
   return allStats;
+}
+
+// --- Game History Functions ---
+
+/**
+ * Adds a game to the player's history
+ */
+export function addGameToHistory(
+  playerAddress: string,
+  mode: 'practice' | 'bet',
+  score: number,
+  won: boolean,
+  gameId?: number
+): void {
+  try {
+    const gameHistory: GameHistory = {
+      id: `${playerAddress}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      mode,
+      score,
+      won,
+      timestamp: Date.now(),
+      gameId
+    };
+
+    // Get existing history
+    const allHistory = getAllGameHistory();
+    const playerHistory = allHistory[playerAddress.toLowerCase()] || [];
+    
+    // Add new game and keep only last 50 games
+    const updatedHistory = [gameHistory, ...playerHistory].slice(0, 50);
+    
+    // Save back to localStorage
+    allHistory[playerAddress.toLowerCase()] = updatedHistory;
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(allHistory));
+    
+    console.log('Game added to history:', gameHistory);
+  } catch (error) {
+    console.warn('Error adding game to history:', error);
+  }
+}
+
+/**
+ * Gets game history for a specific player
+ */
+export function getPlayerGameHistory(playerAddress: string): GameHistory[] {
+  try {
+    const allHistory = getAllGameHistory();
+    return allHistory[playerAddress.toLowerCase()] || [];
+  } catch (error) {
+    console.warn('Error loading player game history:', error);
+    return [];
+  }
+}
+
+/**
+ * Gets all game history from localStorage
+ */
+export function getAllGameHistory(): { [playerAddress: string]: GameHistory[] } {
+  try {
+    const stored = localStorage.getItem(HISTORY_STORAGE_KEY);
+    return stored ? JSON.parse(stored) : {};
+  } catch (error) {
+    console.warn('Error loading all game history:', error);
+    return {};
+  }
+}
+
+/**
+ * Clears game history for a specific player
+ */
+export function clearPlayerGameHistory(playerAddress: string): void {
+  try {
+    const allHistory = getAllGameHistory();
+    delete allHistory[playerAddress.toLowerCase()];
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(allHistory));
+  } catch (error) {
+    console.warn('Error clearing player game history:', error);
+  }
 }

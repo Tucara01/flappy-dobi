@@ -8,7 +8,7 @@ import FlappyBirdGame from "../../FlappyBirdGame";
 import { gameAPI, initializeGameSession, isSessionActive } from "../../../lib/gameClient";
 import { APP_SPLASH_URL } from "../../../lib/constants";
 import ContractStatus from "../ContractStatus";
-import { getPlayerStats, updatePlayerStats, PlayerStats } from "../../../lib/simpleStats";
+import { getPlayerStats, updatePlayerStats, PlayerStats, addGameToHistory } from "../../../lib/simpleStats";
 
 interface HomeTabProps {
   setActiveTab: (tab: Tab) => void;
@@ -55,6 +55,10 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
     if (address) {
       updatePlayerStats(address, score, false);
       setGameStats(getPlayerStats(address));
+      
+      // Add to game history
+      addGameToHistory(address, gameMode as 'practice' | 'bet', score, false);
+      
       console.log('📊 Player stats updated for address:', address);
     }
     
@@ -78,6 +82,9 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
     if (address) {
       updatePlayerStats(address, score, true);
       setGameStats(getPlayerStats(address));
+      
+      // Add to game history
+      addGameToHistory(address, gameMode as 'practice' | 'bet', score, true);
     }
     
     // Solo ir a la pestaña de contrato si es bet mode
@@ -333,19 +340,22 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
           {/* Practice Mode Button */}
         <button 
           onClick={async () => {
-            // Initialize session for practice mode if wallet is connected
-            if (address && !isSessionActive()) {
-              try {
-                const sessionResult = await initializeGameSession(address);
-                if (!sessionResult.success) {
-                  // console.error('Failed to initialize game session:', sessionResult.error);
-                }
-              } catch (error) {
-                // console.error('Error initializing session for practice mode:', error);
-              }
-            }
-            // Start practice mode
+            // Start practice mode immediately for better UX
             setGameMode('practice');
+            
+            // Initialize session in background if wallet is connected
+            if (address && !isSessionActive()) {
+              // Don't await - let it run in background
+              initializeGameSession(address).then(sessionResult => {
+                if (!sessionResult.success) {
+                  console.log('Background session initialization failed:', sessionResult.error);
+                } else {
+                  console.log('Background session initialized successfully');
+                }
+              }).catch(error => {
+                console.log('Background session initialization error:', error);
+              });
+            }
           }}
           className="w-full bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white font-bold py-4 px-6 rounded-xl transition-all duration-300 transform hover:scale-105 shadow-lg"
         >
@@ -371,6 +381,23 @@ export function HomeTab({ setActiveTab }: HomeTabProps) {
             <div className="text-left">
               <div className="text-lg font-semibold">Bet Mode</div>
               <div className="text-sm opacity-90">Play with bets and win rewards</div>
+            </div>
+          </div>
+        </button>
+
+        {/* Buy DOBI Button */}
+        <button 
+          onClick={() => {
+            // Open Uniswap on Base network to buy DOBI
+            window.open('https://app.uniswap.org/explore/tokens/base/0x931ef8053e997b1bab68d1e900a061305c0ff4fb?inputCurrency=0x931ef8053e997b1bab68d1e900a061305c0ff4fb', '_blank');
+          }}
+          className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-bold py-4 px-6 rounded-xl transition-all duration-300 transform hover:scale-105 shadow-lg"
+        >
+          <div className="flex items-center justify-center space-x-3">
+            <span className="text-2xl">🦄</span>
+            <div className="text-left">
+              <div className="text-lg font-semibold">Buy DOBI</div>
+              <div className="text-sm opacity-90">Get DOBI tokens on Uniswap (Base)</div>
             </div>
           </div>
         </button>

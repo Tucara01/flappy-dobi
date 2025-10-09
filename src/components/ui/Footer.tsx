@@ -30,6 +30,15 @@ export const Footer: React.FC<FooterProps> = ({ activeTab, setActiveTab, showWal
           <span className="text-xs mt-1">Wallet</span>
         </button>
       )}
+      <button
+        onClick={() => setActiveTab(Tab.History)}
+        className={`flex flex-col items-center justify-center w-full h-full ${
+          activeTab === Tab.History ? 'text-primary dark:text-primary-light' : 'text-gray-500 dark:text-gray-400'
+        }`}
+      >
+        <span className="text-xl">📊</span>
+        <span className="text-xs mt-1">History</span>
+      </button>
     </div>
   </div>
 );
